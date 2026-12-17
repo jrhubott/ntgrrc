@@ -51,3 +51,19 @@ func filter[T any](ss []T, test func(T) bool) (ret []T) {
 	}
 	return
 }
+
+// ensurePortAndPoeCommandsSupported rejects models whose port and PoE pages ntgrrc can't read yet
+func ensurePortAndPoeCommandsSupported(args *GlobalOptions, host string) error {
+	model, _, err := readTokenAndModel2GlobalOptions(args, host)
+	if err != nil {
+		return err
+	}
+	return checkPortAndPoeCommandsSupported(model)
+}
+
+func checkPortAndPoeCommandsSupported(model NetgearModel) error {
+	if model == GS308E {
+		return errors.New("the poe and port commands are not supported on the GS308E yet")
+	}
+	return nil
+}

@@ -122,6 +122,85 @@ The file must not be readable by other users (```chmod 600 ~/.config/ntgrrc/pass
 Use ```--password-file``` or the ```NTGRRC_PASSWORD_FILE``` environment variable to read another file.
 A ```--password``` given on the command line wins over the file; without either, ```login``` prompts for the password.
 
+### scripting and Ansible
+
+ntgrrc is safe to call from scripts and automation such as Ansible:
+
+* With ```--output-format=json```, stdout carries only the JSON document. Log messages (```-v```), warnings,
+  the password prompt and errors go to stderr.
+* The exit code is 0 on success and non-zero on any error.
+* ```login``` never waits for input without a terminal: it takes the password from ```--password```,
+  the ```NTGRRC_PASSWORD``` environment variable, or the password file, and fails with a clear error otherwise.
+
+```yaml
+- name: log in to the switch
+  ansible.builtin.command: ntgrrc login --address {{ inventory_hostname }}
+  environment:
+    NTGRRC_PASSWORD: "{{ switch_password }}"  # e.g. from Ansible Vault
+  no_log: true
+  changed_when: false
+
+- name: read the VLAN configuration
+  ansible.builtin.command: ntgrrc --output-format=json vlan settings --address {{ inventory_hostname }}
+  register: vlan_result
+  changed_when: false
+
+- name: use it
+  ansible.builtin.debug:
+    msg: "{{ (vlan_result.stdout | from_json).vlans }}"
+```
+
+The change commands (```vlan set```, ```vlan delete```, ```vlan pvid```) report in their JSON whether they changed
+anything, and support ```--dry-run``` for Ansible's check mode:
+
+```yaml
+- name: VLAN 20 for IoT
+  ansible.builtin.command: >-
+    ntgrrc --output-format=json vlan set --address {{ inventory_hostname }}
+    --vlan-id 20 --name IoT --tagged 1 --untagged 4
+    {{ '--dry-run' if ansible_check_mode else '' }}
+  check_mode: false
+  register: vlan20
+  changed_when: (vlan20.stdout | from_json).changed
+```
+
+### VLANs
+
+Show the VLAN mode, each VLAN's tagged and untagged ports, and each port's PVID:
+
+```ntgrrc vlan settings --address gs308ep```
+
+```markdown
+VLAN mode: Advanced 802.1Q
+
+| VLAN ID | VLAN Name  | Tagged Ports | Untagged Ports |
+|---------|------------|--------------|----------------|
+| 1       | Default    |              | 1 2 3 4 5 6 7  |
+| 30      | WAN_BACKUP | 1            | 8              |
+
+| Port ID | Port Name | PVID | VLANs |
+|---------|-----------|------|-------|
+| 1       | Uplink    | 1    | 1, 30 |
+| 8       | Starlink  | 30   | 30    |
+```
+
+On switches in Advanced 802.1Q VLAN mode (GS305EP(P), GS308EP(P)), VLANs can be changed:
+
+* ```vlan set --vlan-id N [--name NAME] [--tagged PORTS] [--untagged PORTS] [--exclude PORTS]``` creates the VLAN,
+  or changes its name and membership. Only the listed ports change; the others keep their membership
+  (or are not members, for a new VLAN).
+* ```vlan delete --vlan-id N``` deletes a VLAN.
+* ```vlan pvid --port PORTS --pvid N``` sets the VLAN for untagged traffic arriving on the ports.
+
+Each prints what it changed (or that nothing needed changing) and the resulting configuration, and re-reads
+the switch to confirm the change. ```--dry-run``` shows what would change without changing the switch.
+To protect against cutting a port off, a change is refused when it would remove a port from the VLAN that is its
+PVID, delete such a VLAN, set a PVID the port isn't a member of, or leave a VLAN without member ports.
+Change the PVID first in those cases. Be careful with the port that connects you to the switch:
+moving it to another VLAN can cut off access to the switch.
+
+On the GS308E, ```vlan settings``` shows only which VLAN mode is enabled; changes are not supported yet.
+
 ### show port settings
 
 Once a session is created, you can fetch port settings.

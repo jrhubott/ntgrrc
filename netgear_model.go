@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 )
 
@@ -36,17 +37,17 @@ func isSupportedModel(modelName string) bool {
 func detectNetgearModel(args *GlobalOptions, host string) (NetgearModel, error) {
 	url := fmt.Sprintf("http://%s/", host)
 	if args.Verbose {
-		fmt.Println("detecting Netgear switch model: " + url)
+		fmt.Fprintln(os.Stderr, "detecting Netgear switch model: "+url)
 	}
 	resp, err := http.Get(url)
 	if err != nil {
 		return "", err
 	}
 	if args.Verbose {
-		fmt.Println(fmt.Sprintf("HTTP response code %d", resp.StatusCode))
+		fmt.Fprintln(os.Stderr, fmt.Sprintf("HTTP response code %d", resp.StatusCode))
 	}
 	if resp.StatusCode != 200 {
-		fmt.Println(fmt.Sprintf("Warning: response code was not 200; unusual, but will attempt detection anyway"))
+		fmt.Fprintln(os.Stderr, fmt.Sprintf("Warning: response code was not 200; unusual, but will attempt detection anyway"))
 	}
 	responseBody, err := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
@@ -58,7 +59,7 @@ func detectNetgearModel(args *GlobalOptions, host string) (NetgearModel, error) 
 		return "", errors.New("Can't auto-detect Netgear model from response. You may try using --model parameter ")
 	}
 	if args.Verbose {
-		fmt.Println(fmt.Sprintf("Detected model %s", model))
+		fmt.Fprintln(os.Stderr, fmt.Sprintf("Detected model %s", model))
 	}
 	return model, nil
 }

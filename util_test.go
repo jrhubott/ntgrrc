@@ -16,3 +16,10 @@ func TestSuffixToLength(t *testing.T) {
 	s = suffixToLength("12345", 3)
 	then.AssertThat(t, s, is.EqualTo("12345"))
 }
+
+func TestCheckPortAndPoeCommandsSupported(t *testing.T) {
+	then.AssertThat(t, checkPortAndPoeCommandsSupported(GS308EP), is.Nil())
+	then.AssertThat(t, checkPortAndPoeCommandsSupported(GS30xEPx), is.Nil())
+	then.AssertThat(t, checkPortAndPoeCommandsSupported(GS316EP), is.Nil())
+	then.AssertThat(t, checkPortAndPoeCommandsSupported(GS308E).Error(), is.EqualTo("the poe and port commands are not supported on the GS308E yet"))
+}

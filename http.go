@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 )
 
@@ -22,7 +23,7 @@ func doHttpRequestAndReadResponse(args *GlobalOptions, httpMethod string, host s
 	}
 
 	if args.Verbose {
-		fmt.Println(fmt.Sprintf("send HTTP %s request to: %s", httpMethod, requestUrl))
+		fmt.Fprintln(os.Stderr, fmt.Sprintf("send HTTP %s request to: %s", httpMethod, requestUrl))
 	}
 
 	if isModel316(model) {
@@ -40,6 +41,9 @@ func doHttpRequestAndReadResponse(args *GlobalOptions, httpMethod string, host s
 	}
 
 	req.Header.Set("Cookie", sessionCookieHeader(model, token))
+	if httpMethod == http.MethodPost {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
 
 	client := &http.Client{}
 	resp, err := client.Do(req)
@@ -48,7 +52,7 @@ func doHttpRequestAndReadResponse(args *GlobalOptions, httpMethod string, host s
 	}
 	defer resp.Body.Close()
 	if args.Verbose {
-		fmt.Println(resp.Status)
+		fmt.Fprintln(os.Stderr, resp.Status)
 	}
 	bytes, err := io.ReadAll(resp.Body)
 	return string(bytes), err
@@ -56,7 +60,7 @@ func doHttpRequestAndReadResponse(args *GlobalOptions, httpMethod string, host s
 
 func doUnauthenticatedHttpRequestAndReadResponse(args *GlobalOptions, httpMethod string, requestUrl string, requestBody string) (string, error) {
 	if args.Verbose {
-		fmt.Println("Fetching data from: " + requestUrl)
+		fmt.Fprintln(os.Stderr, "Fetching data from: "+requestUrl)
 	}
 
 	req, err := http.NewRequest(httpMethod, requestUrl, strings.NewReader(requestBody))
@@ -71,10 +75,10 @@ func doUnauthenticatedHttpRequestAndReadResponse(args *GlobalOptions, httpMethod
 	}
 	defer resp.Body.Close()
 	if args.Verbose {
-		fmt.Println(resp.Status)
+		fmt.Fprintln(os.Stderr, resp.Status)
 		for name, values := range resp.Header {
 			for _, value := range values {
-				fmt.Println(fmt.Sprintf("Response header: '%s' -- '%s'", name, value))
+				fmt.Fprintln(os.Stderr, fmt.Sprintf("Response header: '%s' -- '%s'", name, value))
 			}
 		}
 	}

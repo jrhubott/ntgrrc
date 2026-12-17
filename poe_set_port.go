@@ -40,6 +40,9 @@ type PoeExt struct {
 }
 
 func (poe *PoeSetConfigCommand) Run(args *GlobalOptions) error {
+	if err := ensurePortAndPoeCommandsSupported(args, poe.Address); err != nil {
+		return err
+	}
 	model := args.model
 	if len(model) == 0 {
 		var err error

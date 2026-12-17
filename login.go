@@ -9,6 +9,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"os"
 	"strings"
 	"syscall"
 )
@@ -17,7 +18,7 @@ const FailedAttempt = "no SID cookie found in response header"
 
 type LoginCommand struct {
 	Address      string `required:"" help:"the Netgear switch's IP address or host name to connect to" short:"a"`
-	Password     string `optional:"" help:"the admin console's password; if omitted, it is read from the password file or prompted for" short:"p"`
+	Password     string `optional:"" help:"the admin console's password; if omitted, it is read from the password file or prompted for" short:"p" env:"NTGRRC_PASSWORD"`
 	PasswordFile string `optional:"" help:"file with one 'host=password' line per switch ('*' as host matches any switch); must not be readable by other users (default: ~/.config/ntgrrc/passwords)" env:"NTGRRC_PASSWORD_FILE"`
 }
 
@@ -71,17 +72,21 @@ func (login *LoginCommand) readPasswordFile(args *GlobalOptions) error {
 		return err
 	}
 	if args.Verbose {
-		fmt.Println("using password from " + login.PasswordFile)
+		fmt.Fprintln(os.Stderr, "using password from "+login.PasswordFile)
 	}
 	login.Password = pwd
 	return nil
 }
 
 func promptForPassword(serverName string) (string, error) {
-	fmt.Printf("Please enter password for '%s' (input hidden) :> ", serverName)
 	// the int conversion is required for the windows build to succeed
+	if !term.IsTerminal(int(syscall.Stdin)) {
+		return "", fmt.Errorf("no password for '%s': pass --password, set NTGRRC_PASSWORD, or add it to the password file "+
+			"(there is no terminal to prompt on)", serverName)
+	}
+	fmt.Fprintf(os.Stderr, "Please enter password for '%s' (input hidden) :> ", serverName)
 	password, err := term.ReadPassword(int(syscall.Stdin))
-	fmt.Println()
+	fmt.Fprintln(os.Stderr)
 	return string(password), err
 }
 
@@ -95,7 +100,7 @@ func doLogin(args *GlobalOptions, host string, encryptedPwd string) error {
 		return errors.New("Unknown model not supported, please contact the developers ")
 	}
 	if args.Verbose {
-		fmt.Println("login attempt: " + url)
+		fmt.Fprintln(os.Stderr, "login attempt: "+url)
 	}
 
 	var formData string
@@ -111,7 +116,7 @@ func doLogin(args *GlobalOptions, host string, encryptedPwd string) error {
 	}
 	defer resp.Body.Close()
 	if args.Verbose {
-		fmt.Println(resp.Status)
+		fmt.Fprintln(os.Stderr, resp.Status)
 	}
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -151,16 +156,16 @@ func printLoginResponse(resp *http.Response, body string, loggedIn bool) {
 			if strings.EqualFold(name, "Set-Cookie") {
 				value = strings.SplitN(value, "=", 2)[0] + "=<hidden>"
 			}
-			fmt.Printf("response header: %s: %s\n", name, value)
+			fmt.Fprintf(os.Stderr, "response header: %s: %s\n", name, value)
 		}
 	}
 	if errMsg := findLoginErrorMessageInHtml(strings.NewReader(body)); errMsg != "" {
-		fmt.Println("switch reports: " + errMsg)
+		fmt.Fprintln(os.Stderr, "switch reports: "+errMsg)
 	}
 	if !loggedIn {
-		fmt.Println("---[LOGIN RESPONSE]---")
-		fmt.Println(body)
-		fmt.Println("---[/LOGIN RESPONSE]---")
+		fmt.Fprintln(os.Stderr, "---[LOGIN RESPONSE]---")
+		fmt.Fprintln(os.Stderr, body)
+		fmt.Fprintln(os.Stderr, "---[/LOGIN RESPONSE]---")
 	}
 }
 
@@ -234,14 +239,14 @@ func getSeedValueFromSwitch(args *GlobalOptions, host string) (string, error) {
 		return "", errors.New("Unknown model not supported, please contact the developers ")
 	}
 	if args.Verbose {
-		fmt.Println("fetch seed value from: " + url)
+		fmt.Fprintln(os.Stderr, "fetch seed value from: "+url)
 	}
 	resp, err := http.Get(url)
 	if err != nil {
 		return "", err
 	}
 	if args.Verbose {
-		fmt.Println(resp.Status)
+		fmt.Fprintln(os.Stderr, resp.Status)
 	}
 	defer resp.Body.Close()
 

@@ -29,6 +29,9 @@ type PoeShowSettingsCommand struct {
 }
 
 func (poe *PoeShowSettingsCommand) Run(args *GlobalOptions) error {
+	if err := ensurePortAndPoeCommandsSupported(args, poe.Address); err != nil {
+		return err
+	}
 	model := args.model
 	if len(model) == 0 {
 		var err error

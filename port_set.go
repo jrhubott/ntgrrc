@@ -43,6 +43,9 @@ type PortSetCommand struct {
 }
 
 func (portSet *PortSetCommand) Run(args *GlobalOptions) error {
+	if err := ensurePortAndPoeCommandsSupported(args, portSet.Address); err != nil {
+		return err
+	}
 	model := args.model
 	if len(model) == 0 {
 		var err error

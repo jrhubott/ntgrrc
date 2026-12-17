@@ -59,6 +59,9 @@ type VlanConfig struct {
 
 type VlanCommand struct {
 	VlanSettingsCommand VlanSettingsCommand `cmd:"" name:"settings" help:"show VLAN mode, VLAN membership and port PVIDs" default:"1"`
+	VlanSetCommand      VlanSetCommand      `cmd:"" name:"set" help:"create a VLAN or change its name and member ports (Advanced 802.1Q mode)"`
+	VlanDeleteCommand   VlanDeleteCommand   `cmd:"" name:"delete" help:"delete a VLAN (Advanced 802.1Q mode)"`
+	VlanPvidCommand     VlanPvidCommand     `cmd:"" name:"pvid" help:"set the PVID (default VLAN) of ports (Advanced 802.1Q mode)"`
 }
 
 type VlanSettingsCommand struct {
@@ -234,45 +237,60 @@ func parsePvidString(text string) (pvid int, vlans []int) {
 func prettyPrintVlanConfig(format OutputFormat, config VlanConfig) error {
 	switch format {
 	case MarkdownFormat:
-		fmt.Printf("VLAN mode: %s\n", config.Mode)
-		if config.Mode == VlanModeDisabled {
-			return nil
-		}
-		fmt.Println()
-		var vlanRows [][]string
-		for _, vlan := range config.Vlans {
-			vlanRows = append(vlanRows, []string{strconv.Itoa(vlan.ID), vlan.Name, joinInts(vlan.TaggedPorts, " "), joinInts(vlan.UntaggedPorts, " ")})
-		}
-		printMarkdownTable([]string{"VLAN ID", "VLAN Name", "Tagged Ports", "Untagged Ports"}, vlanRows)
-		fmt.Println()
-		var portRows [][]string
-		for _, port := range config.Ports {
-			portRows = append(portRows, []string{strconv.Itoa(port.Index), port.Name, strconv.Itoa(port.Pvid), joinInts(port.Vlans, ", ")})
-		}
-		printMarkdownTable([]string{"Port ID", "Port Name", "PVID", "VLANs"}, portRows)
+		printVlanConfigMarkdown(config)
+		return nil
 	case JsonFormat:
-		out := struct {
-			Mode  string     `json:"vlan_mode"`
-			Vlans []Vlan     `json:"vlans"`
-			Ports []VlanPort `json:"ports"`
-		}{Mode: config.Mode.String(), Vlans: []Vlan{}, Ports: []VlanPort{}}
-		for _, vlan := range config.Vlans {
-			vlan.TaggedPorts = append([]int{}, vlan.TaggedPorts...)
-			vlan.UntaggedPorts = append([]int{}, vlan.UntaggedPorts...)
-			out.Vlans = append(out.Vlans, vlan)
-		}
-		for _, port := range config.Ports {
-			port.Vlans = append([]int{}, port.Vlans...)
-			out.Ports = append(out.Ports, port)
-		}
-		bytes, err := json.Marshal(out)
-		if err != nil {
-			return err
-		}
-		fmt.Println(string(bytes))
-	default:
-		return fmt.Errorf("unsupported output format '%s'", format)
+		return printJson(newVlanConfigJson(config))
 	}
+	return fmt.Errorf("unsupported output format '%s'", format)
+}
+
+func printVlanConfigMarkdown(config VlanConfig) {
+	fmt.Printf("VLAN mode: %s\n", config.Mode)
+	if config.Mode == VlanModeDisabled {
+		return
+	}
+	fmt.Println()
+	var vlanRows [][]string
+	for _, vlan := range config.Vlans {
+		vlanRows = append(vlanRows, []string{strconv.Itoa(vlan.ID), vlan.Name, joinInts(vlan.TaggedPorts, " "), joinInts(vlan.UntaggedPorts, " ")})
+	}
+	printMarkdownTable([]string{"VLAN ID", "VLAN Name", "Tagged Ports", "Untagged Ports"}, vlanRows)
+	fmt.Println()
+	var portRows [][]string
+	for _, port := range config.Ports {
+		portRows = append(portRows, []string{strconv.Itoa(port.Index), port.Name, strconv.Itoa(port.Pvid), joinInts(port.Vlans, ", ")})
+	}
+	printMarkdownTable([]string{"Port ID", "Port Name", "PVID", "VLANs"}, portRows)
+}
+
+// vlanConfigJson is the JSON form of a VlanConfig; its lists are never null, so consumers can iterate them
+type vlanConfigJson struct {
+	Mode  string     `json:"vlan_mode"`
+	Vlans []Vlan     `json:"vlans"`
+	Ports []VlanPort `json:"ports"`
+}
+
+func newVlanConfigJson(config VlanConfig) vlanConfigJson {
+	out := vlanConfigJson{Mode: config.Mode.String(), Vlans: []Vlan{}, Ports: []VlanPort{}}
+	for _, vlan := range config.Vlans {
+		vlan.TaggedPorts = append([]int{}, vlan.TaggedPorts...)
+		vlan.UntaggedPorts = append([]int{}, vlan.UntaggedPorts...)
+		out.Vlans = append(out.Vlans, vlan)
+	}
+	for _, port := range config.Ports {
+		port.Vlans = append([]int{}, port.Vlans...)
+		out.Ports = append(out.Ports, port)
+	}
+	return out
+}
+
+func printJson(value any) error {
+	bytes, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	fmt.Println(string(bytes))
 	return nil
 }
 

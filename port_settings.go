@@ -19,6 +19,9 @@ type PortSettingsCommand struct {
 }
 
 func (port *PortSettingsCommand) Run(args *GlobalOptions) error {
+	if err := ensurePortAndPoeCommandsSupported(args, port.Address); err != nil {
+		return err
+	}
 	settings, _, err := requestPortSettings(args, port.Address)
 	if err != nil {
 		return err
