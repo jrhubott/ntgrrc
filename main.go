@@ -24,6 +24,7 @@ var cli struct {
 
 	Version   VersionCommand     `cmd:"" name:"version" help:"show version"`
 	Login     LoginCommand       `cmd:"" name:"login" help:"create a session for further commands (requires admin console password)"`
+	Logout    LogoutCommand      `cmd:"" name:"logout" help:"end the session created by login; the switches allow only a few sessions at a time"`
 	Poe       PoeCommand         `cmd:"" name:"poe" help:"show POE status or change the configuration"`
 	Port      PortCommand        `cmd:"" name:"port" help:"show port status or change the configuration for a port"`
 	Vlan      VlanCommand        `cmd:"" name:"vlan" help:"show or change VLAN configuration"`

@@ -43,6 +43,7 @@ What ntgrrc can do on each switch family:
 | Command                          | GS305EP(P), GS308EP(P) | GS316EP(P) | GS308E |
 |----------------------------------|------------------------|------------|--------|
 | ```login```                      | ✅                      | ✅          | ✅      |
+| ```logout```                     | ✅                      | ✅ ⁵        | ✅ ⁵    |
 | ```port settings```              | ✅                      | ✅          | ✅      |
 | ```port set``` (name)            | ✅                      | ✅          | ❌ ¹    |
 | ```port set``` (speed, rate limits, flow control) | ✅     | ✅          | ✅      |
@@ -60,6 +61,7 @@ What ntgrrc can do on each switch family:
 3. Lists VLANs in Advanced 802.1Q mode, and shows that VLANs are off when they are disabled. In the other modes
    (port based, Basic 802.1Q) it shows only the mode.
 4. Only in Advanced 802.1Q mode.
+5. Removes ntgrrc's token; the switch ends the session when it times out.
 
 The switches' web pages offer more than ntgrrc covers. On the GS30xEP and GS308E, ntgrrc does not (yet) support,
 among others:
@@ -161,6 +163,20 @@ The file must not be readable by other users (```chmod 600 ~/.config/ntgrrc/pass
 Use ```--password-file``` or the ```NTGRRC_PASSWORD_FILE``` environment variable to read another file.
 A ```--password``` given on the command line wins over the file; without either, ```login``` prompts for the password.
 
+### logout
+
+The switches allow only a few sessions at a time, and refuse more with "The maximum number of sessions has been
+reached". Each ```login``` opens a session that stays open until the switch times it out, so log out when you're done:
+
+```shell
+ntgrrc logout --address gs305ep
+```
+
+On the GS305EP(P) and GS308EP(P), ```logout``` ends the session on the switch, like the web page's "Log out" button,
+and removes the token file. ntgrrc doesn't know yet how the GS316EP(P) and GS308E log out: there it removes only the
+token file (and says so), and the switch ends the session when it times out. Without a stored session, ```logout```
+does nothing.
+
 ### scripting and Ansible
 
 ntgrrc is safe to call from scripts and automation such as Ansible:
@@ -187,6 +203,10 @@ ntgrrc is safe to call from scripts and automation such as Ansible:
 - name: use it
   ansible.builtin.debug:
     msg: "{{ (vlan_result.stdout | from_json).vlans }}"
+
+- name: log out, so the switch doesn't run out of sessions
+  ansible.builtin.command: ntgrrc logout --address {{ inventory_hostname }}
+  changed_when: false
 ```
 
 The change commands (```vlan set```, ```vlan delete```, ```vlan pvid```, ```vlan mode```, ```port set```,
@@ -256,7 +276,7 @@ e.g. ```"port 2: flow control Off -> On"```. The ```port set``` and ```poe set``
 {"vlan_mode":"Advanced 802.1Q","vlans":[{"vlan_id":30,"name":"WAN_BACKUP","tagged_ports":[1],"untagged_ports":[8]}],"ports":[{"port_id":8,"port_name":"","pvid":30,"vlans":[30]}]}
 ```
 
-Lists are never ```null```; a port's ```vlans``` lists the VLANs it is a member of. ```login``` prints nothing,
+Lists are never ```null```; a port's ```vlans``` lists the VLANs it is a member of. ```login``` and ```logout``` print nothing,
 ```version``` prints the version as plain text and ```debug-report``` prints raw switch responses.
 
 ### VLANs
