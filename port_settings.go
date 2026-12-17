@@ -12,8 +12,8 @@ import (
 type PortCommand struct {
 	PortSettingsCommand   PortSettingsCommand   `cmd:"" name:"settings" help:"show switch port settings" default:"1"`
 	PortSetCommand        PortSetCommand        `cmd:"" name:"set" help:"set properties for a port number"`
-	PortStatisticsCommand PortStatisticsCommand `cmd:"" name:"statistics" help:"show bytes received and sent and CRC errors per port (GS305EP(P), GS308EP(P), GS105PE)"`
-	PortLocateCommand     PortLocateCommand     `cmd:"" name:"locate" help:"find the port a device is on: send it a burst of UDP datagrams and see which port's Bytes Sent grows (GS305EP(P), GS308EP(P), GS105PE). The device must be reached through this switch (one behind another switch shows that switch's uplink port), and awake; its firewall may drop the datagrams, but they still cross its port"`
+	PortStatisticsCommand PortStatisticsCommand `cmd:"" name:"statistics" help:"show bytes received and sent and CRC errors per port (GS305EP(P), GS308EP(P), GS105PE, GS305E)"`
+	PortLocateCommand     PortLocateCommand     `cmd:"" name:"locate" help:"find the port a device is on: send it a burst of UDP datagrams and see which port's Bytes Sent grows (GS305EP(P), GS308EP(P), GS105PE, GS305E). The device must be reached through this switch (one behind another switch shows that switch's uplink port), and awake; its firewall may drop the datagrams, but they still cross its port"`
 }
 
 type PortSettingsCommand struct {

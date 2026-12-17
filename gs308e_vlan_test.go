@@ -15,7 +15,6 @@ func TestFindGs308eVlanListInHtml(t *testing.T) {
 	then.AssertThat(t, err, is.Nil())
 	then.AssertThat(t, list.Enabled, is.True())
 	then.AssertThat(t, list.Hash, is.EqualTo("14864"))
-	then.AssertThat(t, list.VlanNum, is.EqualTo("1"))
 	then.AssertThat(t, list.Vlans, is.EqualTo([]int{1}))
 	then.AssertThat(t, list.Checkboxes[1], is.EqualTo("vlanck0"))
 }

@@ -65,8 +65,10 @@ type vlanPageState struct {
 	VlanNum      string
 	VoiceVlanID  int
 	VoiceVlanCos string
-	// GS308E only: VLAN ID -> name of the checkbox that selects it for deleting
+	// GS308E, GS105PE and GS305E only: VLAN ID -> name of the checkbox that selects it for deleting, and the
+	// VLAN configuration page (8021qCf), whose form the add and delete requests are built from
 	Gs308eCheckboxes map[int]string
+	Gs308eVlanPage   string
 }
 
 type vlanChange struct {
@@ -251,9 +253,6 @@ func (cmd *VlanModeCommand) Run(args *GlobalOptions) error {
 	if err != nil {
 		return err
 	}
-	if isClassicPlusUI(args.model) {
-		return fmt.Errorf("changing the VLAN mode is not supported on the %s yet; use the switch's web UI", args.model)
-	}
 	state, err := requestVlanModePage(args, cmd.Address)
 	if err != nil {
 		return err
@@ -270,10 +269,14 @@ func (cmd *VlanModeCommand) Run(args *GlobalOptions) error {
 		return result.print(args.OutputFormat)
 	}
 
-	err = postVlanForm(args, cmd.Address, "vlanMod.cgi", []formField{
-		{"hash", state.Hash},
-		{"VLAN_MOD", strconv.Itoa(int(target))},
-	})
+	if isClassicPlusUI(args.model) {
+		err = setGs308eVlanMode(args, cmd.Address, state.Config.Mode, target)
+	} else {
+		err = postVlanForm(args, cmd.Address, "vlanMod.cgi", []formField{
+			{"hash", state.Hash},
+			{"VLAN_MOD", strconv.Itoa(int(target))},
+		})
+	}
 	if err != nil {
 		return err
 	}

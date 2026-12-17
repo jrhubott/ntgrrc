@@ -10,7 +10,8 @@ import (
 )
 
 // The GS308E shows port settings on two pages: status.htm (speed, flow control, link) and rateLimit.htm. Their
-// value codes match the GS30xEP's (portSpeedMap, portFlowControlMap, portRateLimitMap). It has no port names.
+// value codes match the GS30xEP's (portSpeedMap, portFlowControlMap, portRateLimitMap). It has no port names; the
+// GS305E, which serves the same pages as .cgi, shows each port's name (description) in an extra cell.
 
 // gs308ePortPages holds the port settings and the hash each page's form must send back
 type gs308ePortPages struct {
@@ -65,9 +66,14 @@ func gs308ePortRows(html string) (rows [][]string, hash string, err error) {
 	return rows, hash, nil
 }
 
-// findGs308ePortStatusInHtml reads status.htm; its columns are port, status, speed, linked speed, flow control, MTU
+// findGs308ePortStatusInHtml reads status.htm; its columns are port, (on the GS305E: name,) status, speed,
+// linked speed, flow control, MTU. The name cell holds the name as text, without a hidden input.
 func findGs308ePortStatusInHtml(html string) ([]PortSetting, string, error) {
 	rows, hash, err := gs308ePortRows(html)
+	if err != nil {
+		return nil, "", err
+	}
+	names, err := findClassicPortNamesInHtml(html)
 	if err != nil {
 		return nil, "", err
 	}
@@ -76,8 +82,13 @@ func findGs308ePortStatusInHtml(html string) ([]PortSetting, string, error) {
 		if len(row) < 5 || row[0] != strconv.Itoa(i+1) {
 			return nil, "", fmt.Errorf("can't read row %d of the port table", i+1)
 		}
+		var name string
+		if len(names) == len(rows) {
+			name = names[i]
+		}
 		settings = append(settings, PortSetting{
 			Index:       int8(i + 1),
+			Name:        name,
 			PortStatus:  row[1],
 			Speed:       row[2],
 			LinkSpeed:   row[3],
@@ -85,6 +96,18 @@ func findGs308ePortStatusInHtml(html string) ([]PortSetting, string, error) {
 		})
 	}
 	return settings, hash, nil
+}
+
+// findClassicPortNamesInHtml returns the text of each port row's name cell (sel="input"), or nothing when the page
+// has no names
+func findClassicPortNamesInHtml(html string) ([]string, error) {
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(html))
+	if err != nil {
+		return nil, err
+	}
+	return doc.Find("tr.portID td[sel='input']").Map(func(_ int, cell *goquery.Selection) string {
+		return strings.TrimSpace(cell.Text())
+	}), nil
 }
 
 // findGs308eRateLimitsInHtml reads rateLimit.htm (columns port, ingress, egress) into the settings
@@ -146,13 +169,20 @@ func (portSet *PortSetCommand) runPortSetGs308e(args *GlobalOptions) error {
 		target := plan.Target
 		current := plan.Current
 		portField := formField{fmt.Sprintf("port%d", plan.Port), "checked"}
-		if target.Speed != current.Speed || target.FlowControl != current.FlowControl {
-			err = postGs308eForm(args, portSet.Address, "status.cgi", []formField{
-				{"SPEED", bidiMapLookup(target.Speed, portSpeedMap)},
-				{"FLOW_CONTROL", bidiMapLookup(target.FlowControl, portFlowControlMap)},
+		if target.Speed != current.Speed || target.FlowControl != current.FlowControl || target.Name != current.Name {
+			var fields []formField
+			if hasClassicPortNames(args.model) {
+				// the switch's UI sends the checked port's name with its other settings; leaving it out could
+				// clear the name
+				fields = append(fields, formField{"DESCRIPTION", target.Name})
+			}
+			fields = append(fields,
+				formField{"SPEED", bidiMapLookup(target.Speed, portSpeedMap)},
+				formField{"FLOW_CONTROL", bidiMapLookup(target.FlowControl, portFlowControlMap)},
 				portField,
-				{"hash", pages.StatusHash},
-			})
+				formField{"hash", pages.StatusHash},
+			)
+			err = postGs308eForm(args, portSet.Address, "status.cgi", fields)
 			if err != nil {
 				return err
 			}
@@ -177,7 +207,7 @@ func (portSet *PortSetCommand) runPortSetGs308e(args *GlobalOptions) error {
 	for _, plan := range plans {
 		got := displayPortSetting(args.model, after.Settings[plan.Port-1])
 		want := plan.Target
-		if got.Speed != want.Speed || got.FlowControl != want.FlowControl ||
+		if got.Speed != want.Speed || got.FlowControl != want.FlowControl || got.Name != want.Name ||
 			got.IngressRateLimit != want.IngressRateLimit || got.EgressRateLimit != want.EgressRateLimit {
 			return fmt.Errorf("the switch accepted the change, but port %d doesn't show it; check the switch", plan.Port)
 		}

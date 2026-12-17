@@ -22,7 +22,7 @@ type PortStatistics struct {
 }
 
 func (cmd *PortStatisticsCommand) Run(args *GlobalOptions) error {
-	err := ensureModelIsGs30xEPOrGs105pe(args, cmd.Address)
+	err := ensureModelServesCgiPages(args, cmd.Address)
 	if err != nil {
 		return err
 	}
@@ -41,7 +41,7 @@ func requestPortStatistics(args *GlobalOptions, host string) ([]PortStatistics, 
 	if err != nil {
 		return nil, err
 	}
-	if args.model == GS105PE {
+	if isClassicCgiUI(args.model) {
 		return findClassicPortStatisticsInHtml(strings.NewReader(page))
 	}
 	return findPortStatisticsInHtml(strings.NewReader(page))
@@ -90,7 +90,7 @@ func findPortStatisticsInHtml(reader io.Reader) ([]PortStatistics, error) {
 	return statistics, nil
 }
 
-// findClassicPortStatisticsInHtml reads the GS105PE's portStatistics.cgi: a table row per port, with the port
+// findClassicPortStatisticsInHtml reads the GS105PE's and GS305E's portStatistics.cgi: a table row per port, with the port
 // number in the first cell, followed by hidden inputs that hold each counter as its upper and lower 32 bits
 func findClassicPortStatisticsInHtml(reader io.Reader) ([]PortStatistics, error) {
 	doc, err := goquery.NewDocumentFromReader(reader)

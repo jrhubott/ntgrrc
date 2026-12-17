@@ -3,6 +3,10 @@
 
 ## v0.16.1
 
+* Add GS305E support (tested with firmware V1.0.0.16): it has the GS105PE's web UI plus port names, so "login" recognizes it from its login page and the same commands work, including "port set --name". "port set" sends a port's name with its speed and flow control, as the switch's web UI does, so changing those keeps the name
+* "vlan mode" works on the GS308E, GS105PE and GS305E: it disables the current mode on its page, then enables the new one, as their web UI does
+* "vlan settings", "vlan set" and "vlan delete" on the GS308E, GS105PE and GS305E build their requests from the switch's own form, whose fields differ between these models; the GS305E names the shown VLAN only in its VLAN drop-down
+* "system backup" checks that the switch's answer is a configuration file (it starts with "NG"); a switch without the backup page made it save a 2-byte file and report success
 * "port locate" warns when a target is reached through a VPN or other tunnel interface. The switch then counts the tunnel's packets instead of the burst, so the result can name the same port, such as the uplink, for every device; run it on a computer connected to the switch's network. The v0.16.0 test over a VPN was affected by this, so its results did not show where the devices are
 * "port locate --verbose" prints how much each port sent and received during the measurement
 * The README's "port locate" example and limits are corrected: it needs a computer on the switch's network, not a VPN connection

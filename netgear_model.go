@@ -14,6 +14,7 @@ const (
 	GS30xEPx NetgearModel = "GS30xEPx"
 	GS308E   NetgearModel = "GS308E"
 	GS105PE  NetgearModel = "GS105PE"
+	GS305E   NetgearModel = "GS305E"
 	GS305EP  NetgearModel = "GS305EP"
 	GS305EPP NetgearModel = "GS305EPP"
 	GS308EP  NetgearModel = "GS308EP"
@@ -23,13 +24,24 @@ const (
 )
 
 func isModel30x(nm NetgearModel) bool {
-	return nm == GS305EP || nm == GS305EPP || nm == GS308EP || nm == GS308EPP || nm == GS30xEPx || nm == GS308E || nm == GS105PE
+	return nm == GS305EP || nm == GS305EPP || nm == GS308EP || nm == GS308EPP || nm == GS30xEPx || nm == GS308E || isClassicCgiUI(nm)
 }
 
 // isClassicPlusUI is true for the 30x-family models with the older "Plus" web UI (frames, one page per setting):
-// the GS308E (.htm pages) and the GS105PE (.cgi pages)
+// the GS308E (.htm pages), the GS105PE and the GS305E (.cgi pages)
 func isClassicPlusUI(nm NetgearModel) bool {
-	return nm == GS308E || nm == GS105PE
+	return nm == GS308E || isClassicCgiUI(nm)
+}
+
+// isClassicCgiUI is true for the models that serve the older "Plus" web UI as .cgi pages: the GS105PE and GS305E.
+// They log in like the GS30xEP, and their root page is the same, so they are told apart by the login page's title.
+func isClassicCgiUI(nm NetgearModel) bool {
+	return nm == GS105PE || nm == GS305E
+}
+
+// hasClassicPortNames is true for the older-UI models whose port status page has a port description: the GS305E
+func hasClassicPortNames(nm NetgearModel) bool {
+	return nm == GS305E
 }
 
 // isGs30xEP is true for the GS305EP(P) and GS308EP(P) with the newer web UI
@@ -45,11 +57,16 @@ func isSupportedModel(modelName string) bool {
 	return isModel30x(NetgearModel(modelName)) || isModel316(NetgearModel(modelName))
 }
 
-// detectModelFromLoginPage refines the model from the login page's title: the GS105PE's root page is the same
-// "Redirect to Login" page as the GS30xEP models'
+// detectModelFromLoginPage refines the model from the login page's title: the GS105PE's and GS305E's root page is
+// the same "Redirect to Login" page as the GS30xEP models'
 func detectModelFromLoginPage(model NetgearModel, loginPage string) NetgearModel {
-	if model == GS30xEPx && strings.Contains(loginPage, "<title>NETGEAR GS105PE</title>") {
-		return GS105PE
+	if model != GS30xEPx {
+		return model
+	}
+	for _, classic := range []NetgearModel{GS105PE, GS305E} {
+		if strings.Contains(loginPage, "<title>NETGEAR "+string(classic)+"</title>") {
+			return classic
+		}
 	}
 	return model
 }

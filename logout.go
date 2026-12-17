@@ -40,11 +40,11 @@ func (logout *LogoutCommand) Run(args *GlobalOptions) error {
 }
 
 // logoutWithLogoutCgi does what the web page's "Log out" button does: a POST on the GS30xEP, a link (GET) on the
-// GS105PE. The GS30xEP closes the connection without answering, so a dropped connection means success.
+// GS105PE and GS305E. The GS30xEP closes the connection without answering, so a dropped connection means success.
 func logoutWithLogoutCgi(args *GlobalOptions, model NetgearModel, host string) error {
 	url := fmt.Sprintf("http://%s/logout.cgi", host)
 	var err error
-	if model == GS105PE {
+	if isClassicCgiUI(model) {
 		_, err = requestPage(args, host, url)
 	} else {
 		_, err = postPage(args, host, url, "")

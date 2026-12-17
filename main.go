@@ -28,7 +28,7 @@ var cli struct {
 	Poe       PoeCommand         `cmd:"" name:"poe" help:"show POE status or change the configuration"`
 	Port      PortCommand        `cmd:"" name:"port" help:"show port status or change the configuration for a port"`
 	Vlan      VlanCommand        `cmd:"" name:"vlan" help:"show or change VLAN configuration"`
-	Igmp      IgmpCommand        `cmd:"" name:"igmp" help:"show or change IGMP snooping (GS305EP(P), GS308EP(P), GS105PE)"`
+	Igmp      IgmpCommand        `cmd:"" name:"igmp" help:"show or change IGMP snooping (GS305EP(P), GS308EP(P), GS105PE, GS305E)"`
 	System    SystemCommand      `cmd:"" name:"system" help:"show switch information, back up the configuration or reboot"`
 	ShowDebug DebugReportCommand `cmd:"" name:"debug-report" help:"show information from the switch communication, useful for supporting development and bug fixes"`
 }

@@ -265,8 +265,8 @@ func getSeedValueFromSwitch(args *GlobalOptions, host string) (string, error) {
 	}
 
 	args.model = detectModelFromLoginPage(args.model, string(body))
-	if args.Verbose && args.model == GS105PE {
-		fmt.Fprintln(os.Stderr, "Detected model GS105PE from its login page")
+	if args.Verbose && isClassicCgiUI(args.model) {
+		fmt.Fprintf(os.Stderr, "Detected model %s from its login page\n", args.model)
 	}
 	return findSeedValueInLoginHtml(bytes.NewReader(body))
 }

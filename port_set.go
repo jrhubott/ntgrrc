@@ -88,7 +88,7 @@ func (portSet *PortSetCommand) canonical() (PortSetCommand, error) {
 
 // planPortSet works out which of the requested ports differ from the requested values; portSet must be canonical
 func planPortSet(model NetgearModel, portSet PortSetCommand, settings []PortSetting) ([]portPlan, error) {
-	if isClassicPlusUI(model) && portSet.Name != nil {
+	if isClassicPlusUI(model) && !hasClassicPortNames(model) && portSet.Name != nil {
 		return nil, fmt.Errorf("the %s has no port names; leave out --name", model)
 	}
 	var plans []portPlan

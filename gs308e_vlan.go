@@ -21,27 +21,37 @@ import (
 type gs308eVlanList struct {
 	Enabled    bool
 	Hash       string
-	VlanNum    string
 	Vlans      []int
 	Checkboxes map[int]string // VLAN ID -> name of the checkbox that selects it for deleting
 }
 
-// gs308eMembership is what 8021qMembe.htm holds: the membership of the VLAN it shows
+// gs308eMembership is what 8021qMembe.htm holds: the membership of the VLAN it shows. The GS308E's page also
+// names that VLAN in a hidden input (VLAN_ID_HD); the GS305E's only in its VLAN drop-down.
 type gs308eMembership struct {
-	Hash    string
-	VlanID  int
-	Members string
+	Hash            string
+	VlanID          int
+	Members         string
+	HasHiddenVlanID bool
+}
+
+// form is what 8021qMembe's form sends with the VLAN drop-down at vlanID and the given membership
+func (shown gs308eMembership) form(vlanID int, members string) []formField {
+	fields := []formField{{"VLAN_ID", strconv.Itoa(vlanID)}}
+	if shown.HasHiddenVlanID {
+		fields = append(fields, formField{"VLAN_ID_HD", strconv.Itoa(shown.VlanID)})
+	}
+	return append(fields, formField{"hash", shown.Hash}, formField{"hiddenMem", members})
 }
 
 // requestGs308eVlanPageState reads the GS308E's VLAN pages. In a mode other than disabled or Advanced 802.1Q it
 // returns just the mode, with an unsupportedVlanModeError.
 func requestGs308eVlanPageState(args *GlobalOptions, host string) (vlanPageState, error) {
 	var state vlanPageState
-	page, err := requestGs308ePage(args, host, "8021qCf.htm")
+	vlanPage, err := requestGs308ePage(args, host, "8021qCf.htm")
 	if err != nil {
 		return state, err
 	}
-	list, err := findGs308eVlanListInHtml(strings.NewReader(page))
+	list, err := findGs308eVlanListInHtml(strings.NewReader(vlanPage))
 	if err != nil {
 		return state, fmt.Errorf("8021qCf.htm: %w", err)
 	}
@@ -60,7 +70,7 @@ func requestGs308eVlanPageState(args *GlobalOptions, host string) (vlanPageState
 	if err != nil {
 		return state, err
 	}
-	page, err = requestGs308ePage(args, host, "portPVID.htm")
+	page, err := requestGs308ePage(args, host, "portPVID.htm")
 	if err != nil {
 		return state, err
 	}
@@ -70,8 +80,8 @@ func requestGs308eVlanPageState(args *GlobalOptions, host string) (vlanPageState
 	}
 	state.Config, err = buildGs308eVlanConfig(list.Vlans, members, pvids)
 	state.Hash = list.Hash
-	state.VlanNum = list.VlanNum
 	state.Gs308eCheckboxes = list.Checkboxes
+	state.Gs308eVlanPage = vlanPage
 	return state, err
 }
 
@@ -110,28 +120,32 @@ func requestGs308eMemberships(args *GlobalOptions, host string, vlans []int) (ma
 		if _, known := members[vlanID]; known {
 			continue
 		}
-		page, err = postPage(args, host, fmt.Sprintf("http://%s/8021qMembe.cgi", host), encodeForm([]formField{
-			{"VLAN_ID", strconv.Itoa(vlanID)},
-			{"VLAN_ID_HD", strconv.Itoa(shown.VlanID)},
-			{"hash", shown.Hash},
-			{"hiddenMem", shown.Members},
-		}))
+		shown, err = showGs308eMembership(args, host, shown, vlanID)
 		if err != nil {
 			return nil, err
-		}
-		if checkIsLoginRequired(page) {
-			return nil, errors.New("no content. please, (re-)login first")
-		}
-		shown, err = findGs308eMembershipInHtml(page)
-		if err != nil {
-			return nil, fmt.Errorf("8021qMembe.cgi: %w", err)
-		}
-		if shown.VlanID != vlanID {
-			return nil, fmt.Errorf("asked the switch for the membership of VLAN %d, but it showed VLAN %d", vlanID, shown.VlanID)
 		}
 		members[vlanID] = shown.Members
 	}
 	return members, nil
+}
+
+// showGs308eMembership makes 8021qMembe show a VLAN, as picking it in the page's VLAN drop-down does
+func showGs308eMembership(args *GlobalOptions, host string, shown gs308eMembership, vlanID int) (gs308eMembership, error) {
+	page, err := postPage(args, host, fmt.Sprintf("http://%s/8021qMembe.cgi", host), encodeForm(shown.form(vlanID, shown.Members)))
+	if err != nil {
+		return shown, err
+	}
+	if checkIsLoginRequired(page) {
+		return shown, errors.New("no content. please, (re-)login first")
+	}
+	shown, err = findGs308eMembershipInHtml(page)
+	if err != nil {
+		return shown, fmt.Errorf("8021qMembe.cgi: %w", err)
+	}
+	if shown.VlanID != vlanID {
+		return shown, fmt.Errorf("asked the switch for the membership of VLAN %d, but it showed VLAN %d", vlanID, shown.VlanID)
+	}
+	return shown, nil
 }
 
 // requestGs308ePage reads a page of the older "Plus" web UI, named as on the GS308E
@@ -150,9 +164,10 @@ func requestGs308ePage(args *GlobalOptions, host string, page string) (string, e
 	return body, nil
 }
 
-// classicPlusPage names a GS308E page for the model: the GS105PE serves the same pages as .cgi, two of them renamed
+// classicPlusPage names a GS308E page for the model: the GS105PE and GS305E serve the same pages as .cgi, two of
+// them renamed
 func classicPlusPage(model NetgearModel, gs308ePage string) string {
-	if model != GS105PE {
+	if !isClassicCgiUI(model) {
 		return gs308ePage
 	}
 	switch gs308ePage {
@@ -176,7 +191,6 @@ func findGs308eVlanListInHtml(reader io.Reader) (gs308eVlanList, error) {
 	}
 	list.Enabled = status == "Enable"
 	list.Hash, _ = doc.Find("#hash").First().Attr("value")
-	list.VlanNum, _ = doc.Find("input[name='vlanNum']").First().Attr("value")
 
 	doc.Find("tr.vlanID input[type='checkbox']").EachWithBreak(func(i int, checkbox *goquery.Selection) bool {
 		name, _ := checkbox.Attr("name")
@@ -204,8 +218,13 @@ func findGs308eMembershipInHtml(html string) (gs308eMembership, error) {
 		return membership, err
 	}
 	vlanID, exists := doc.Find("input[name='VLAN_ID_HD']").First().Attr("value")
+	membership.HasHiddenVlanID = exists
 	if !exists {
-		return membership, errors.New("shown VLAN not found. An input named VLAN_ID_HD is expected")
+		dropDown := doc.Find("select[name='VLAN_ID']").First()
+		if dropDown.Find("option").Length() == 0 {
+			return membership, errors.New("shown VLAN not found. An input named VLAN_ID_HD or a VLAN_ID drop-down is expected")
+		}
+		vlanID = selectedOption(dropDown)
 	}
 	membership.VlanID, err = strconv.Atoi(vlanID)
 	if err != nil {
@@ -332,23 +351,29 @@ func checkGs308eWriteResponse(response string) error {
 }
 
 func gs308eAddVlan(args *GlobalOptions, host string, state vlanPageState, vlanID int) error {
-	return postGs308eForm(args, host, "8021qCf.cgi", []formField{
-		{"status", "Enable"}, // the page enables its mode radio buttons on load, so the browser sends the checked one
-		{"hiddVlan", ""},
-		{"ADD_VLANID", strconv.Itoa(vlanID)},
-		{"vlanNum", state.VlanNum},
-		{"hash", state.Hash},
-		{"ACTION", "Add"},
-	})
+	return postGs308eVlanPageForm(args, host, state, map[string]string{"ADD_VLANID": strconv.Itoa(vlanID), "ACTION": "Add"})
 }
 
+// gs308eSetMembers sets a VLAN's membership on 8021qMembe. The GS308E's form names the VLAN in a hidden input, so
+// any VLAN can be set directly; on the GS305E the switch's UI first shows the VLAN by picking it in the drop-down.
 func gs308eSetMembers(args *GlobalOptions, host string, state vlanPageState, vlanID int, members string) error {
-	return postGs308eForm(args, host, "8021qMembe.cgi", []formField{
-		{"VLAN_ID", strconv.Itoa(vlanID)},
-		{"VLAN_ID_HD", strconv.Itoa(vlanID)},
-		{"hash", state.Hash},
-		{"hiddenMem", toGs308eMembers(members)},
-	})
+	page, err := requestGs308ePage(args, host, "8021qMembe.htm")
+	if err != nil {
+		return err
+	}
+	shown, err := findGs308eMembershipInHtml(page)
+	if err != nil {
+		return fmt.Errorf("8021qMembe.htm: %w", err)
+	}
+	if shown.HasHiddenVlanID {
+		shown.VlanID = vlanID
+	} else if shown.VlanID != vlanID {
+		shown, err = showGs308eMembership(args, host, shown, vlanID)
+		if err != nil {
+			return err
+		}
+	}
+	return postGs308eForm(args, host, "8021qMembe.cgi", shown.form(vlanID, toGs308eMembers(members)))
 }
 
 func gs308eDeleteVlan(args *GlobalOptions, host string, state vlanPageState, vlanID int) error {
@@ -356,15 +381,63 @@ func gs308eDeleteVlan(args *GlobalOptions, host string, state vlanPageState, vla
 	if !exists {
 		return fmt.Errorf("VLAN %d not found in the switch's VLAN list", vlanID)
 	}
-	return postGs308eForm(args, host, "8021qCf.cgi", []formField{
-		{"status", "Enable"}, // the page enables its mode radio buttons on load, so the browser sends the checked one
-		{"hiddVlan", ""},
-		{"ADD_VLANID", ""},
-		{"vlanNum", state.VlanNum},
-		{checkbox, strconv.Itoa(vlanID)},
-		{"hash", state.Hash},
-		{"ACTION", "Delete"},
-	})
+	return postGs308eVlanPageForm(args, host, state, map[string]string{"ADD_VLANID": "", "ACTION": "Delete"}, checkbox)
+}
+
+// postGs308eVlanPageForm sends 8021qCf's form with the given values and checked checkboxes. The GS308E's page
+// enables its (disabled) mode radio buttons on load, so the browser also sends the checked one.
+func postGs308eVlanPageForm(args *GlobalOptions, host string, state vlanPageState, set map[string]string, check ...string) error {
+	set["status"] = "Enable"
+	fields, err := browserForm(state.Gs308eVlanPage, set, check...)
+	if err != nil {
+		return fmt.Errorf("8021qCf: %w", err)
+	}
+	return postGs308eForm(args, host, "8021qCf.cgi", fields)
+}
+
+// gs308eVlanModePage names the GS308E status page of a VLAN mode; each has an Enable/Disable radio button
+func gs308eVlanModePage(mode VlanMode) string {
+	if mode == VlanModeAdvanced8021Q {
+		return "8021qCf.htm"
+	}
+	for _, modePage := range gs308eVlanModePages {
+		if modePage.mode == mode {
+			return modePage.page
+		}
+	}
+	return ""
+}
+
+// setGs308eVlanMode leaves the current mode and turns the target one on, each with its page's radio button: the
+// switch's UI sends the page's form when a button is clicked (and the warning that VLAN settings are erased is
+// confirmed)
+func setGs308eVlanMode(args *GlobalOptions, host string, current VlanMode, target VlanMode) error {
+	if current != VlanModeDisabled {
+		err := setGs308eVlanModeStatus(args, host, current, "Disable")
+		if err != nil {
+			return err
+		}
+	}
+	if target != VlanModeDisabled {
+		return setGs308eVlanModeStatus(args, host, target, "Enable")
+	}
+	return nil
+}
+
+func setGs308eVlanModeStatus(args *GlobalOptions, host string, mode VlanMode, status string) error {
+	page, err := requestGs308ePage(args, host, gs308eVlanModePage(mode))
+	if err != nil {
+		return err
+	}
+	action, err := formAction(page)
+	if err != nil {
+		return fmt.Errorf("'%s' mode page: %w", mode, err)
+	}
+	fields, err := browserForm(page, map[string]string{"status": status})
+	if err != nil {
+		return fmt.Errorf("'%s' mode page: %w", mode, err)
+	}
+	return postGs308eForm(args, host, action, fields)
 }
 
 // gs308eSetPvid sets the PVID of several ports at once, as the switch's UI does for the checked rows

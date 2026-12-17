@@ -85,6 +85,7 @@ func TestCheckConfigBackup(t *testing.T) {
 	then.AssertThat(t, checkConfigBackup("NG\x00\x00GS308EP\x00"), is.Nil())
 	then.AssertThat(t, checkConfigBackup(loadTestFile("GS305EP", "login.cgi.html")).Error(), has.Prefix("no content"))
 	then.AssertThat(t, checkConfigBackup("<html><body>error</body></html>").Error(), has.Prefix("the switch answered with a web page"))
+	then.AssertThat(t, checkConfigBackup("\r\n").Error(), is.EqualTo("the switch's answer (2 bytes) is not a configuration file"))
 }
 
 func TestSystemBackupWritesPrivateFile(t *testing.T) {

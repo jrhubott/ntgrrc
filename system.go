@@ -124,7 +124,7 @@ func findIpSettingsInHtml(reader io.Reader, info *SystemInfo) error {
 	return nil
 }
 
-// findSwitchInfoInHtml reads the switch information page of the GS308E (switch_info.htm) and the GS105PE
+// findSwitchInfoInHtml reads the switch information page of the GS308E (switch_info.htm), the GS105PE and GS305E
 // (switch_info.cgi): a form with table rows of a title and a value, given as text or as an input's value
 func findSwitchInfoInHtml(reader io.Reader) (SystemInfo, error) {
 	var info SystemInfo
@@ -161,7 +161,7 @@ func findSwitchInfoInHtml(reader io.Reader) (SystemInfo, error) {
 			info.Gateway = value
 		}
 	})
-	// the GS308E keeps the DHCP mode in a hidden input, the GS105PE only as the selected option
+	// the GS308E keeps the DHCP mode in a hidden input, the GS105PE and GS305E only as the selected option
 	dhcpMode := doc.Find("input#dhcp_mode").AttrOr("value", doc.Find("select#dhcpMode option[selected]").AttrOr("value", ""))
 	info.Dhcp = dhcpMode == "1"
 	if info.Model == "" || info.Firmware == "" {
@@ -182,12 +182,12 @@ type SystemBackupCommand struct {
 }
 
 func (cmd *SystemBackupCommand) Run(args *GlobalOptions) error {
-	err := ensureModelIsGs30xEPOrGs105pe(args, cmd.Address)
+	err := ensureModelServesCgiPages(args, cmd.Address)
 	if err != nil {
 		return err
 	}
 	page := "confFile.cgi"
-	if args.model == GS105PE {
+	if isClassicCgiUI(args.model) {
 		page = "backup_conf.cgi"
 	}
 	config, err := requestPage(args, cmd.Address, fmt.Sprintf("http://%s/%s?cmd=backup_conf", cmd.Address, page))
@@ -207,10 +207,17 @@ func (cmd *SystemBackupCommand) Run(args *GlobalOptions) error {
 	return nil
 }
 
-// checkConfigBackup rejects an answer that's a web page instead of a configuration file, e.g. after the session ended
+// configBackupMagic is how the switches' configuration files start: "NG", two zero bytes, then the model
+const configBackupMagic = "NG\x00\x00"
+
+// checkConfigBackup rejects an answer that isn't a configuration file: a web page, e.g. after the session ended, or
+// anything else, such as the empty answer of a switch that doesn't have the backup page
 func checkConfigBackup(config string) error {
-	if !strings.HasPrefix(strings.TrimSpace(config), "<") {
+	if strings.HasPrefix(config, configBackupMagic) {
 		return nil
+	}
+	if !strings.HasPrefix(strings.TrimSpace(config), "<") {
+		return fmt.Errorf("the switch's answer (%d bytes) is not a configuration file", len(config))
 	}
 	if checkIsLoginRequired(config) {
 		return errors.New("no content. please, (re-)login first")
@@ -229,14 +236,14 @@ func (cmd *SystemRebootCommand) Run(args *GlobalOptions) error {
 	if !cmd.Yes {
 		return errors.New("rebooting takes everything connected through the switch offline for about a minute; add --yes to reboot")
 	}
-	err := ensureModelIsGs30xEPOrGs105pe(args, cmd.Address)
+	err := ensureModelServesCgiPages(args, cmd.Address)
 	if err != nil {
 		return err
 	}
-	// the GS30xEP has a reboot page and posts the hash; the GS105PE posts its reboot page's form with the
+	// the GS30xEP has a reboot page and posts the hash; the GS105PE and GS305E post their reboot page's form with the
 	// confirmation checkbox ticked
 	page, form := "rebootSwitch.cgi", "hash="
-	if args.model == GS105PE {
+	if isClassicCgiUI(args.model) {
 		page, form = "device_reboot.cgi", "CBox=on&hash="
 	}
 	rebootPage, err := requestLoggedInPage(args, cmd.Address, page)
@@ -254,7 +261,7 @@ func (cmd *SystemRebootCommand) Run(args *GlobalOptions) error {
 	if strings.TrimSpace(response) == "CHECK HASH FAILED" {
 		return errors.New("the switch refused the reboot because the session expired; please, (re-)login first")
 	}
-	if args.model == GS105PE && response != "" {
+	if isClassicCgiUI(args.model) && response != "" {
 		if err = checkGs308eWriteResponse(response); err != nil {
 			return err
 		}
