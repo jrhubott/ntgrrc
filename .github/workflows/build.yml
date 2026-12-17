@@ -3,6 +3,8 @@ on:
   push:
     tags:
       - "v*.*.*"
+permissions:
+  contents: write # create the GitHub release
 jobs:
   build:
     runs-on: ubuntu-latest
