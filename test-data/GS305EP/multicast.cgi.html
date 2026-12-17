@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html>
+<head>
+</head>
+<body>
+<div class='box_css'>
+<div class='module-div'>
+  <div class='module-title' style='padding-left: 0px;'>ml533</div>
+  <div class='module-content'>
+    <div class='module-content-header' style='clear:both'>ml496</div>
+    <div class='module-content-text'>ml061</div>
+    <div class='clearfix'>
+      <div class='checkbox'><input id='igmp_status' type='checkbox' onclick="toggleSelect();igmpSnoopingStatusOnclick()" checked><label></label></div>
+    </div>
+  </div>
+  <div class='module-content'>
+    <div class='module-content-header'>ml128</div>
+    <div class='module-content-text'>ml456</div>
+    <div class='clearfix'>
+<input type='text' id='igmpSnoopingVlanId' oninput="enableButtons()" onkeypress='checkForNumber(1,4094,this);' onkeyup='checkForNumber(1,4094,this);' class='input-theme' maxlength='4' value='1' onclick="clickEleInput(this, '.clearfix');">
+<div class="multicast-text-line">
+<hr class='hr1'>
+<hr class='hr2'>
+</div>
+        <div class='vlan-id-range-text'>
+            <span id="inputVLANID">(1-4094)</span>
+        </div>
+    </div>
+  </div>
+  <div class='module-content'>
+    <div class='module-content-header'>ml054</div>
+    <div class='module-content-text'>ml493</div>
+    <div class='clearfix'>
+      <div class='checkbox'><input id='mul_addr' type='checkbox' ><label></label></div>
+    </div>
+  </div>
+  <div class='module-content'>
+    <div class='module-content-header'>ml706</div>
+    <div class='module-content-text'>ml290</div>
+    <div class='clearfix'>
+      <div class='checkbox'><input id='ip_header' type='checkbox' ><label></label></div>
+    </div>
+  </div>
+  <div class='module-content'>
+    <div class='module-content-header'>ml561</div>
+    <div class='module-content-text'>ml239</div>
+    <div class='dropdown' style='margin-top:8px;'>
+      <p class='dropdown-toggle' onmouseover='dropdownMenu(this);selectOptions()' name='dropdownToggle' data-toggle='dropdown' style='width:12.5rem;'>
+        <span name='rtptTxt' seld-val='rtpt' class='selectItem'>-</span>
+<span class="dropdown_icon icon-expand"></span>
+      </p>
+      <ul class='dropdown-menu' style='display: none; width:6.25rem;'>
+        <li value='0' class='waves-effect waves-gray'><a>-</a></li>
+        <li value='1' class='waves-effect waves-gray'><a>1</a></li>
+        <li value='2' class='waves-effect waves-gray'><a>2</a></li>
+        <li value='3' class='waves-effect waves-gray'><a>3</a></li>
+        <li value='4' class='waves-effect waves-gray'><a>4</a></li>
+        <li value='5' class='waves-effect waves-gray'><a>5</a></li>
+        <li value='6' class='waves-effect waves-gray'><a>any</a></li>
+      </ul>
+      <input id='routPortSel' class='hidVal' value='0' type='hidden'>
+    </div>
+    <div class='hr'><hr class='hr1'><hr class='hr2' style='transform: scaleX(0);'></div>
+  </div>
+  <div class='submit_btn'>
+    <span class='text-primary'>
+      <button name='submitIgmp' onclick='submitMulticast()' data-react-toolbox='button' class='toolbox_lib_button button_theme_flat button_theme_primary button_theme_mini button button_mini'>APPLY</button>
+    </span>
+    <span class='text-muted'>
+      <button name='cancelIgmp' onclick="cancelSettingPage('multicast')" data-react-toolbox='button' class='toolbox_lib_button button_theme_flat button_theme_default button_theme_mini button button_mini'>CANCEL</button>
+    </span>
+  </div>
+</div>
+<input type=hidden name='hash' id='hash' value="0123456789abcdef0123456789abcdef">
+</div></body></html>
+<script type="text/javascript">
+$(document).ready(function(){
+    $('#igmpSnoopingVlanId').bind("blur", function(){
+        $(this).next().children(".hr2").css("transform", "scaleX(0)");
+    })
+    transPage($('#transContent')[0]);
+});
+</script>

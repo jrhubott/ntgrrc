@@ -81,6 +81,9 @@ func debugReportPages(model NetgearModel, host string) []string {
 			"/port_status.cgi",
 			"/dashboard.cgi",
 			"/vlan.cgi",
+			"/ip_dhcp.cgi",
+			"/portStatistics.cgi",
+			"/multicast.cgi",
 		)
 	}
 	return hostUrls(host, pages)

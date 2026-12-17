@@ -52,6 +52,10 @@ What ntgrrc can do on each switch family:
 | ```vlan settings```              | ✅ ³                    | -          | ✅ ³    |
 | ```vlan set```, ```vlan delete```, ```vlan pvid``` | ✅ ⁴  | -          | ✅ ⁴    |
 | ```vlan mode```                  | ✅                      | -          | -      |
+| ```port statistics```            | ✅                      | -          | -      |
+| ```igmp settings```, ```igmp set``` | ✅                   | -          | -      |
+| ```system info```, ```system backup``` | ✅                | -          | -      |
+| ```system reboot```              | ✅                      | -          | -      |
 | ```debug-report```               | ✅                      | ✅          | ✅      |
 
 ✅ = supported, `-` = not supported by ntgrrc yet, ❌ = the switch doesn't have it
@@ -65,9 +69,9 @@ What ntgrrc can do on each switch family:
 
 The switches' web pages offer more than ntgrrc covers. On the GS30xEP and GS308E, ntgrrc does not (yet) support,
 among others:
-switch name and IP/DHCP settings, port statistics, QoS, broadcast filtering, IGMP snooping, port mirroring,
-loop detection, cable tester, link aggregation (GS30xEP), LEDs and power saving (GS30xEP), firmware upgrades,
-configuration backup and restore, reboot, and changing the password.
+changing the switch name and IP/DHCP settings, QoS, broadcast filtering, port mirroring, loop detection, cable tester,
+link aggregation (GS30xEP), LEDs and power saving (GS30xEP), firmware upgrades, restoring a configuration backup,
+and changing the password.
 
 None of these switches can show an LLDP neighbor list or a MAC address table: they are "Plus" switches, which
 don't offer either in their web pages, so ntgrrc can't read them. That needs a fully managed switch.
@@ -276,7 +280,7 @@ e.g. ```"port 2: flow control Off -> On"```. The ```port set``` and ```poe set``
 {"vlan_mode":"Advanced 802.1Q","vlans":[{"vlan_id":30,"name":"WAN_BACKUP","tagged_ports":[1],"untagged_ports":[8]}],"ports":[{"port_id":8,"port_name":"","pvid":30,"vlans":[30]}]}
 ```
 
-Lists are never ```null```; a port's ```vlans``` lists the VLANs it is a member of. ```login``` and ```logout``` print nothing,
+Lists are never ```null```; a port's ```vlans``` lists the VLANs it is a member of. ```login```, ```logout``` and ```system reboot``` print nothing,
 ```version``` prints the version as plain text and ```debug-report``` prints raw switch responses.
 
 ### VLANs
@@ -321,6 +325,68 @@ moving it to another VLAN can cut off access to the switch.
 The GS308E has no VLAN or port names, so ```--name``` is refused there. On the GS308E, VLANs are shown and changed
 only in Advanced 802.1Q mode (in other modes ```vlan settings``` shows just the mode), and ```vlan mode``` is not
 supported yet: switch the mode in the switch's web UI.
+
+### system information, backup and reboot
+
+These commands support the GS305EP(P) and GS308EP(P).
+
+```ntgrrc system info --address gs305ep``` shows the switch's name, model, firmware, MAC address, serial number and
+IP settings:
+
+```markdown
+| Name             | Model   | Firmware | MAC Address       | Serial Number | DHCP | IP Address   | Subnet Mask   | Gateway     |
+|------------------|---------|----------|-------------------|---------------|------|--------------|---------------|-------------|
+| switch-courtyard | GS305EP | V1.0.1.4 | 00:11:22:33:44:55 | 4XX0000000001 | on   | 192.168.0.23 | 255.255.255.0 | 192.168.0.1 |
+```
+
+```ntgrrc system backup --address gs305ep --file gs305ep.cfg``` saves the switch's configuration to a file, which
+the switch's web UI can restore. The file is created readable only by you, because a switch configuration can hold
+sensitive settings. An existing file is overwritten. Back up before changing VLANs, so a mistake can be
+undone.
+
+```ntgrrc system reboot --address gs305ep --yes``` restarts the switch. Everything connected through the switch is
+offline until it's back, about a minute later, so ```--yes``` is required. The session ends with the reboot:
+log in again afterwards.
+
+### port statistics
+
+```ntgrrc port statistics --address gs308ep``` shows each port's byte counters and CRC errors (GS305EP(P),
+GS308EP(P)). CRC errors usually point to a bad cable or connector.
+
+```markdown
+| Port ID | Bytes Received | Bytes Sent    | CRC Error Packets |
+|---------|----------------|---------------|-------------------|
+| 1       | 152695570975   | 1225534387872 | 0                 |
+| 2       | 1131877106680  | 33283034493   | 299               |
+```
+
+The counters keep counting until they're cleared in the switch's web UI.
+
+### IGMP snooping
+
+IGMP snooping sends multicast traffic (e.g. video streams) only to the ports that asked for it, instead of to every
+port. These commands support the GS305EP(P) and GS308EP(P).
+
+```ntgrrc igmp settings --address gs308ep```
+
+```markdown
+| IGMP Snooping | VLAN ID | Block Unknown Multicast | Validate IGMPv3 Header | Static Router Port |
+|---------------|---------|-------------------------|------------------------|--------------------|
+| on            | 1       | off                     | off                    | none               |
+```
+
+```ntgrrc igmp set --address gs308ep``` changes the settings given; the others stay as they are:
+
+* ```--snooping on|off``` turns IGMP snooping on or off.
+* ```--vlan N``` sets the VLAN to snoop (1-4094). It works only while snooping is on, and only when the switch
+  offers a VLAN (the ```VLAN ID``` column is empty otherwise).
+* ```--block-unknown-multicast on|off``` drops multicast traffic for groups nobody joined.
+* ```--validate-igmpv3-header on|off``` checks the IP header of IGMPv3 packets.
+* ```--router-port PORT``` sets the static router port: a port number, ```any``` or ```none```. Use it when no
+  device on the network sends IGMP queries.
+
+Like the other set commands, it prints what changed and the resulting settings, re-reads the switch to confirm,
+and ```--dry-run``` shows what would change without changing the switch.
 
 ### show port settings
 

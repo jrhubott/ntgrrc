@@ -18,7 +18,7 @@ func TestDebugReportPages(t *testing.T) {
 	then.AssertThat(t, gs308e[0], is.EqualTo("http://sw/switch_info.htm"))
 	then.AssertThat(t, gs308e, has.Length[string](9))
 
-	then.AssertThat(t, debugReportPages(GS308EP, "sw"), has.Length[string](5))
+	then.AssertThat(t, debugReportPages(GS308EP, "sw"), has.Length[string](8))
 	then.AssertThat(t, debugReportPages(GS316EP, "sw"), has.Length[string](7))
-	then.AssertThat(t, debugReportPages("", "sw"), has.Length[string](12))
+	then.AssertThat(t, debugReportPages("", "sw"), has.Length[string](15))
 }

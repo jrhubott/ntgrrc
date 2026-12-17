@@ -1,0 +1,110 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+
+	"github.com/PuerkitoBio/goquery"
+)
+
+type PortStatisticsCommand struct {
+	Address string `required:"" help:"the Netgear switch's IP address or host name to connect to" short:"a"`
+}
+
+type PortStatistics struct {
+	Index         int
+	BytesReceived uint64
+	BytesSent     uint64
+	CrcErrors     uint64
+}
+
+func (cmd *PortStatisticsCommand) Run(args *GlobalOptions) error {
+	err := ensureModelIsGs30xEP(args, cmd.Address)
+	if err != nil {
+		return err
+	}
+	page, err := requestLoggedInPage(args, cmd.Address, "portStatistics.cgi")
+	if err != nil {
+		return err
+	}
+	statistics, err := findPortStatisticsInHtml(strings.NewReader(page))
+	if err != nil {
+		return err
+	}
+	header, content := portStatisticsTable(statistics)
+	printTable(args.OutputFormat, "port_statistics", header, content)
+	return nil
+}
+
+// portStatisticsCounters is how many counters portStatistics.cgi has per port: bytes received, bytes sent and
+// CRC error packets
+const portStatisticsCounters = 3
+
+// findPortStatisticsInHtml reads the GS30xEP's portStatistics.cgi: a list item per port, followed by hidden inputs
+// that hold each counter as two numbers, the upper and the lower 32 bits
+func findPortStatisticsInHtml(reader io.Reader) ([]PortStatistics, error) {
+	doc, err := goquery.NewDocumentFromReader(reader)
+	if err != nil {
+		return nil, err
+	}
+	list := doc.Find("ul.statistic-ul")
+	if list.Length() == 0 {
+		return nil, errors.New("port statistics not found in portStatistics.cgi. An element ul.statistic-ul is expected")
+	}
+	items := list.Find("li").Slice(1, goquery.ToEnd) // the first item holds the column titles
+	values := list.Find("input[type=hidden]").Map(func(_ int, input *goquery.Selection) string {
+		return input.AttrOr("value", "")
+	})
+	if len(values) != items.Length()*portStatisticsCounters*2 {
+		return nil, fmt.Errorf("portStatistics.cgi has %d counter values for %d ports; expected %d per port",
+			len(values), items.Length(), portStatisticsCounters*2)
+	}
+
+	statistics := make([]PortStatistics, items.Length())
+	for i := range statistics {
+		port, err := strconv.Atoi(strings.TrimSpace(items.Eq(i).Find("span").First().Text()))
+		if err != nil {
+			return nil, fmt.Errorf("unexpected port number in portStatistics.cgi: %w", err)
+		}
+		counters := make([]uint64, portStatisticsCounters)
+		for c := range counters {
+			offset := (i*portStatisticsCounters + c) * 2
+			counters[c], err = joinCounter(values[offset], values[offset+1])
+			if err != nil {
+				return nil, err
+			}
+		}
+		statistics[i] = PortStatistics{Index: port, BytesReceived: counters[0], BytesSent: counters[1], CrcErrors: counters[2]}
+	}
+	return statistics, nil
+}
+
+// joinCounter combines the upper and lower 32 bits of a counter
+func joinCounter(upper string, lower string) (uint64, error) {
+	high, err := strconv.ParseUint(upper, 10, 32)
+	if err != nil {
+		return 0, fmt.Errorf("unexpected counter value in portStatistics.cgi: %w", err)
+	}
+	low, err := strconv.ParseUint(lower, 10, 32)
+	if err != nil {
+		return 0, fmt.Errorf("unexpected counter value in portStatistics.cgi: %w", err)
+	}
+	return high<<32 | low, nil
+}
+
+func portStatisticsTable(statistics []PortStatistics) ([]string, [][]string) {
+	header := []string{"Port ID", "Bytes Received", "Bytes Sent", "CRC Error Packets"}
+	content := make([][]string, len(statistics))
+	for i, port := range statistics {
+		content[i] = []string{
+			strconv.Itoa(port.Index),
+			strconv.FormatUint(port.BytesReceived, 10),
+			strconv.FormatUint(port.BytesSent, 10),
+			strconv.FormatUint(port.CrcErrors, 10),
+		}
+	}
+	return header, content
+}

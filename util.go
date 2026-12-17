@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 )
@@ -64,6 +65,18 @@ func ensurePoeCommandsSupported(args *GlobalOptions, host string) error {
 func checkPoeCommandsSupported(model NetgearModel) error {
 	if model == GS308E {
 		return errors.New("the GS308E has no PoE")
+	}
+	return nil
+}
+
+// ensureModelIsGs30xEP rejects models other than the GS305EP(P) and GS308EP(P), whose pages a command was built from
+func ensureModelIsGs30xEP(args *GlobalOptions, host string) error {
+	model, _, err := readTokenAndModel2GlobalOptions(args, host)
+	if err != nil {
+		return err
+	}
+	if !isModel30x(model) || model == GS308E {
+		return fmt.Errorf("this command is not supported on the %s yet; it supports the GS305EP(P) and GS308EP(P)", model)
 	}
 	return nil
 }
