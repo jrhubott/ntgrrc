@@ -1,6 +1,16 @@
 
 # ntgrrc (Netgear Remote Control) CHANGELOG
 
+## v0.15.0
+
+* Add GS105PE support (tested with firmware V1.6.0.4): "login", "logout", "port settings", "port set", the VLAN commands except "vlan mode", "port statistics", "igmp settings", "igmp set", "system info", "system backup", "system reboot" and "debug-report". The GS105PE has no PoE ports, port names or VLAN names, so the "poe" commands and "--name" are refused
+* "login" recognizes the GS105PE from its login page, because its root page is the same as the GS305EP(P)'s and GS308EP(P)'s
+* Add "system info" for the GS308E
+
+On the GS105PE, the read commands, "system backup" and "--dry-run" were tested on a real switch. "port set", the VLAN changes, "igmp set" and "system reboot" were tested only against a simulated switch.
+
+----
+
 ## v0.14.0
 
 New commands for GS305EP(P) and GS308EP(P):
