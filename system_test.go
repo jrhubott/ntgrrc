@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -78,8 +79,10 @@ func TestSystemBackupWritesPrivateFile(t *testing.T) {
 	then.AssertThat(t, err, is.Nil())
 	written, _ := os.ReadFile(file)
 	then.AssertThat(t, string(written), is.EqualTo(config))
-	stat, _ := os.Stat(file)
-	then.AssertThat(t, stat.Mode().Perm(), is.EqualTo(os.FileMode(0600)))
+	if runtime.GOOS != "windows" { // Windows has no Unix permission bits
+		stat, _ := os.Stat(file)
+		then.AssertThat(t, stat.Mode().Perm(), is.EqualTo(os.FileMode(0600)))
+	}
 }
 
 func TestSystemRebootNeedsYes(t *testing.T) {
