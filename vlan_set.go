@@ -36,6 +36,21 @@ type VlanDeleteCommand struct {
 	DryRun  bool   `optional:"" help:"show what would change without changing the switch"`
 }
 
+type VlanModeCommand struct {
+	Address         string `required:"" help:"the Netgear switch's IP address or host name to connect to" short:"a"`
+	Mode            string `required:"" help:"the VLAN mode to switch to" enum:"disabled,basic-port,advanced-port,basic-8021q,advanced-8021q"`
+	EraseVlanConfig bool   `optional:"" help:"allow leaving a mode with VLANs enabled; the switch then erases all VLAN settings" name:"erase-vlan-config"`
+	DryRun          bool   `optional:"" help:"show what would change without changing the switch"`
+}
+
+var vlanModeFlags = map[string]VlanMode{
+	"disabled":       VlanModeDisabled,
+	"basic-port":     VlanModeBasicPortBased,
+	"advanced-port":  VlanModeAdvancedPortBased,
+	"basic-8021q":    VlanModeBasic8021Q,
+	"advanced-8021q": VlanModeAdvanced8021Q,
+}
+
 type VlanPvidCommand struct {
 	Address string `required:"" help:"the Netgear switch's IP address or host name to connect to" short:"a"`
 	Ports   []int  `required:"" help:"ports to change, e.g. --port 2,3" short:"p" name:"port"`
@@ -190,7 +205,83 @@ func (cmd *VlanPvidCommand) Run(args *GlobalOptions) error {
 	return result.print(args.OutputFormat)
 }
 
+// requestVlanPageState reads vlan.cgi and requires Advanced 802.1Q mode, which VLAN changes need
+func (cmd *VlanModeCommand) Run(args *GlobalOptions) error {
+	target := vlanModeFlags[cmd.Mode]
+	state, err := requestVlanModePage(args, cmd.Address)
+	if err != nil {
+		return err
+	}
+	action, changed, err := planVlanMode(state.Config.Mode, target, cmd.EraseVlanConfig)
+	if err != nil {
+		return err
+	}
+	result := vlanWriteResult{DryRun: cmd.DryRun, Config: state.Config, Changed: changed}
+	if changed {
+		result.Actions = append(result.Actions, action)
+	}
+	if !changed || cmd.DryRun {
+		return result.print(args.OutputFormat)
+	}
+
+	err = postVlanForm(args, cmd.Address, "vlanMod.cgi", []formField{
+		{"hash", state.Hash},
+		{"VLAN_MOD", strconv.Itoa(int(target))},
+	})
+	if err != nil {
+		return err
+	}
+
+	after, err := requestVlanModePage(args, cmd.Address)
+	if err != nil {
+		return err
+	}
+	if after.Config.Mode != target {
+		return fmt.Errorf("the switch accepted the change, but is in '%s' mode instead of '%s'; check the switch", after.Config.Mode, target)
+	}
+	result.Config = after.Config
+	return result.print(args.OutputFormat)
+}
+
+// requestVlanModePage reads vlan.cgi for a mode change, which needs only the mode and form values; the VLAN list
+// is left empty in modes whose VLANs ntgrrc can't read yet
+func requestVlanModePage(args *GlobalOptions, host string) (vlanPageState, error) {
+	state, err := requestVlanPage(args, host)
+	var unsupportedMode unsupportedVlanModeError
+	if errors.As(err, &unsupportedMode) {
+		return state, nil
+	}
+	return state, err
+}
+
+// planVlanMode checks a mode change; the switch erases all VLAN settings when the mode changes, so leaving
+// a mode with VLANs enabled needs eraseAllowed
+func planVlanMode(current VlanMode, target VlanMode, eraseAllowed bool) (action string, changed bool, err error) {
+	if current == target {
+		return "", false, nil
+	}
+	action = fmt.Sprintf("change VLAN mode from '%s' to '%s'", current, target)
+	if current == VlanModeDisabled {
+		return action, true, nil
+	}
+	if !eraseAllowed {
+		return "", false, fmt.Errorf("changing the VLAN mode from '%s' to '%s' erases all VLAN settings; pass --erase-vlan-config to do it anyway", current, target)
+	}
+	return action + ", erasing all VLAN settings", true, nil
+}
+
 func requestVlanPageState(args *GlobalOptions, host string) (vlanPageState, error) {
+	state, err := requestVlanPage(args, host)
+	if err != nil {
+		return state, err
+	}
+	if state.Config.Mode != VlanModeAdvanced8021Q {
+		return state, fmt.Errorf("VLAN changes need the switch in 'Advanced 802.1Q' mode, but it is in '%s' mode", state.Config.Mode)
+	}
+	return state, nil
+}
+
+func requestVlanPage(args *GlobalOptions, host string) (vlanPageState, error) {
 	err := ensureModelIs30x(args, host)
 	if err != nil {
 		return vlanPageState{}, err
@@ -205,21 +296,17 @@ func requestVlanPageState(args *GlobalOptions, host string) (vlanPageState, erro
 	if checkIsLoginRequired(page) {
 		return vlanPageState{}, errors.New("no content. please, (re-)login first")
 	}
-	state, err := findVlanPageStateInHtml(page)
-	if err != nil {
-		return state, err
-	}
-	if state.Config.Mode != VlanModeAdvanced8021Q {
-		return state, fmt.Errorf("VLAN changes need the switch in 'Advanced 802.1Q' mode, but it is in '%s' mode", state.Config.Mode)
-	}
-	return state, nil
+	return findVlanPageStateInHtml(page)
 }
 
+// findVlanPageStateInHtml reads vlan.cgi; in a mode whose VLAN list can't be read it still returns the mode and
+// form values, together with an unsupportedVlanModeError
 func findVlanPageStateInHtml(html string) (vlanPageState, error) {
 	var state vlanPageState
-	config, err := findVlanConfigInHtml(strings.NewReader(html))
-	if err != nil {
-		return state, err
+	config, configErr := findVlanConfigInHtml(strings.NewReader(html))
+	var unsupportedMode unsupportedVlanModeError
+	if configErr != nil && !errors.As(configErr, &unsupportedMode) {
+		return state, configErr
 	}
 	state.Config = config
 
@@ -236,7 +323,7 @@ func findVlanPageStateInHtml(html string) (vlanPageState, error) {
 	voiceVlanID, _ := doc.Find("#voVid").First().Attr("value")
 	state.VoiceVlanID, _ = strconv.Atoi(voiceVlanID)
 	state.VoiceVlanCos = strings.TrimSpace(doc.Find("#cos").First().Text())
-	return state, nil
+	return state, configErr
 }
 
 // planVlanSet works out the membership the VLAN should get: listed ports change, all others keep their current

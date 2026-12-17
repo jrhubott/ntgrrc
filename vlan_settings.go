@@ -62,6 +62,7 @@ type VlanCommand struct {
 	VlanSetCommand      VlanSetCommand      `cmd:"" name:"set" help:"create a VLAN or change its name and member ports (Advanced 802.1Q mode)"`
 	VlanDeleteCommand   VlanDeleteCommand   `cmd:"" name:"delete" help:"delete a VLAN (Advanced 802.1Q mode)"`
 	VlanPvidCommand     VlanPvidCommand     `cmd:"" name:"pvid" help:"set the PVID (default VLAN) of ports (Advanced 802.1Q mode)"`
+	VlanModeCommand     VlanModeCommand     `cmd:"" name:"mode" help:"change the VLAN mode; the switch erases all VLAN settings when the mode changes"`
 }
 
 type VlanSettingsCommand struct {
@@ -139,6 +140,15 @@ func findVlanStatusEnabledInHtml(reader io.Reader) (bool, error) {
 	return value == "Enable", nil
 }
 
+// unsupportedVlanModeError means the switch is in a VLAN mode whose VLAN list ntgrrc can't read yet
+type unsupportedVlanModeError struct {
+	mode VlanMode
+}
+
+func (e unsupportedVlanModeError) Error() string {
+	return fmt.Sprintf("showing VLANs in '%s' mode is not supported yet", e.mode)
+}
+
 func findVlanConfigInHtml(reader io.Reader) (VlanConfig, error) {
 	var config VlanConfig
 	doc, err := goquery.NewDocumentFromReader(reader)
@@ -161,7 +171,7 @@ func findVlanConfigInHtml(reader io.Reader) (VlanConfig, error) {
 		return config, nil
 	case VlanModeAdvanced8021Q:
 	default:
-		return config, fmt.Errorf("showing VLANs in '%s' mode is not supported yet", config.Mode)
+		return config, unsupportedVlanModeError{config.Mode}
 	}
 
 	var parseErr error

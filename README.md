@@ -191,6 +191,10 @@ On switches in Advanced 802.1Q VLAN mode (GS305EP(P), GS308EP(P)), VLANs can be 
   (or are not members, for a new VLAN).
 * ```vlan delete --vlan-id N``` deletes a VLAN.
 * ```vlan pvid --port PORTS --pvid N``` sets the VLAN for untagged traffic arriving on the ports.
+* ```vlan mode --mode advanced-8021q``` switches the VLAN mode (```disabled```, ```basic-port```, ```advanced-port```,
+  ```basic-8021q```, ```advanced-8021q```). The switch erases all VLAN settings when the mode changes, so leaving any
+  mode other than ```disabled``` also needs ```--erase-vlan-config```. Turning on Advanced 802.1Q puts every port
+  untagged in VLAN 1 with PVID 1.
 
 Each prints what it changed (or that nothing needed changing) and the resulting configuration, and re-reads
 the switch to confirm the change. ```--dry-run``` shows what would change without changing the switch.

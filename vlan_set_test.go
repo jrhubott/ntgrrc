@@ -152,3 +152,60 @@ func TestEncodeFormKeepsOrderAndEncodesLikeTheUI(t *testing.T) {
 
 	then.AssertThat(t, body, is.EqualTo("hash=abc&VLAN_NAME=Smart%20Home%26TV&hiddenMem=13323333"))
 }
+
+func TestPlanVlanMode(t *testing.T) {
+	action, changed, err := planVlanMode(VlanModeDisabled, VlanModeAdvanced8021Q, false)
+	then.AssertThat(t, err, is.Nil())
+	then.AssertThat(t, changed, is.True())
+	then.AssertThat(t, action, is.EqualTo("change VLAN mode from 'disabled' to 'Advanced 802.1Q'"))
+
+	_, changed, err = planVlanMode(VlanModeAdvanced8021Q, VlanModeAdvanced8021Q, false)
+	then.AssertThat(t, err, is.Nil())
+	then.AssertThat(t, changed, is.False())
+
+	_, _, err = planVlanMode(VlanModeAdvanced8021Q, VlanModeDisabled, false)
+	then.AssertThat(t, err.Error(), is.EqualTo("changing the VLAN mode from 'Advanced 802.1Q' to 'disabled' erases all VLAN settings; pass --erase-vlan-config to do it anyway"))
+
+	action, changed, err = planVlanMode(VlanModeAdvanced8021Q, VlanModeDisabled, true)
+	then.AssertThat(t, err, is.Nil())
+	then.AssertThat(t, changed, is.True())
+	then.AssertThat(t, action, is.EqualTo("change VLAN mode from 'Advanced 802.1Q' to 'disabled', erasing all VLAN settings"))
+}
+
+func TestParseVlanModeFlag(t *testing.T) {
+	then.AssertThat(t, vlanModeFlags["advanced-8021q"], is.EqualTo(VlanModeAdvanced8021Q))
+	then.AssertThat(t, vlanModeFlags["disabled"], is.EqualTo(VlanModeDisabled))
+	then.AssertThat(t, len(vlanModeFlags), is.EqualTo(5))
+}
+
+func TestFindVlanPageStateInHtmlUnsupportedModeKeepsModeAndHash(t *testing.T) {
+	html := `<input type=hidden id='hash' value="abc"><input type=hidden id='vlanMod' value="3">`
+
+	state, err := findVlanPageStateInHtml(html)
+
+	then.AssertThat(t, err.Error(), is.EqualTo("showing VLANs in 'Basic 802.1Q' mode is not supported yet"))
+	then.AssertThat(t, state.Config.Mode, is.EqualTo(VlanModeBasic8021Q))
+	then.AssertThat(t, state.Hash, is.EqualTo("abc"))
+}
+
+func TestFindVlanPageStateInHtmlDisabledMode(t *testing.T) {
+	state, err := findVlanPageStateInHtml(loadTestFile("GS305EP", "vlan.cgi.html"))
+
+	then.AssertThat(t, err, is.Nil())
+	then.AssertThat(t, state.Config.Mode, is.EqualTo(VlanModeDisabled))
+	then.AssertThat(t, state.Hash, is.EqualTo("ab15452ca682149524af0b0ab52b73e0"))
+}
+
+func TestPlanVlanSetOnFivePortSwitch(t *testing.T) {
+	state, err := findVlanPageStateInHtml(loadTestFile("GS305EP", "vlan_adv8021q.cgi.html"))
+	then.AssertThat(t, err, is.Nil())
+	then.AssertThat(t, state.Config.Mode, is.EqualTo(VlanModeAdvanced8021Q))
+	then.AssertThat(t, len(state.Config.Ports), is.EqualTo(5))
+
+	change, err := planVlanSet(state.Config, 99, strPtr("test"), []int{3}, nil, nil)
+	then.AssertThat(t, err, is.Nil())
+	then.AssertThat(t, change.Members, is.EqualTo("33133"))
+
+	_, err = planVlanSet(state.Config, 99, nil, []int{6}, nil, nil)
+	then.AssertThat(t, err.Error(), is.EqualTo("port 6 doesn't exist; the switch has ports 1-5"))
+}
