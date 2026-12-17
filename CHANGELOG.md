@@ -1,6 +1,12 @@
 
 # ntgrrc (Netgear Remote Control) CHANGELOG
 
+## v0.13.2
+
+* Add "logout", which ends the session "login" created. The switches allow only a few sessions at a time ("The maximum number of sessions has been reached"), so scripts and Ansible playbooks should log out when they're done. On GS305EP(P) and GS308EP(P) it ends the session on the switch; on GS316EP(P) and GS308E it only removes ntgrrc's token, and the switch ends the session when it times out
+
+----
+
 ## v0.13.1
 
 * Fix "vlan settings" showing ports without a name as "unnamed" on GS30xEP switches; they now have an empty name, as in "port settings"
