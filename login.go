@@ -16,11 +16,19 @@ import (
 const FailedAttempt = "no SID cookie found in response header"
 
 type LoginCommand struct {
-	Address  string `required:"" help:"the Netgear switch's IP address or host name to connect to" short:"a"`
-	Password string `optional:"" help:"the admin console's password; if omitted, it will be prompted for" short:"p"`
+	Address      string `required:"" help:"the Netgear switch's IP address or host name to connect to" short:"a"`
+	Password     string `optional:"" help:"the admin console's password; if omitted, it is read from the password file or prompted for" short:"p"`
+	PasswordFile string `optional:"" help:"file with one 'host=password' line per switch ('*' as host matches any switch); must not be readable by other users (default: ~/.config/ntgrrc/passwords)" env:"NTGRRC_PASSWORD_FILE"`
 }
 
 func (login *LoginCommand) Run(args *GlobalOptions) error {
+	if len(login.Password) < 1 {
+		err := login.readPasswordFile(args)
+		if err != nil {
+			return err
+		}
+	}
+
 	if len(login.Password) < 1 {
 		pwd, err := promptForPassword(login.Address)
 		if err != nil {
@@ -51,6 +59,21 @@ func (login *LoginCommand) Run(args *GlobalOptions) error {
 		return err
 	}
 
+	return nil
+}
+
+func (login *LoginCommand) readPasswordFile(args *GlobalOptions) error {
+	if login.PasswordFile == "" {
+		login.PasswordFile = defaultPasswordFile()
+	}
+	pwd, found, err := lookupPassword(login.PasswordFile, login.Address)
+	if err != nil || !found {
+		return err
+	}
+	if args.Verbose {
+		fmt.Println("using password from " + login.PasswordFile)
+	}
+	login.Password = pwd
 	return nil
 }
 
@@ -98,9 +121,12 @@ func doLogin(args *GlobalOptions, host string, encryptedPwd string) error {
 	var token string
 	if isModel30x(args.model) {
 		token = getSessionToken(resp)
+		if args.Verbose {
+			printLoginResponse(resp, string(body), token != FailedAttempt)
+		}
 		if token == FailedAttempt && resp.StatusCode == http.StatusOK {
-			return errors.New("login request returned 200 OK, but response did not contain a session token ('SID' cookie). " +
-				"this is known behaviour from the switch. please, wait some minutes and tray again later")
+			return errors.New("login request returned 200 OK, but response did not contain a session token ('SID' or 'GS108SID' cookie). " +
+				"this is known behaviour from the switch. please, wait some minutes and try again later")
 		}
 	}
 	if isModel316(args.model) {
@@ -118,27 +144,65 @@ func doLogin(args *GlobalOptions, host string, encryptedPwd string) error {
 	return nil
 }
 
+// printLoginResponse shows what the switch answered to a login, without revealing the session token
+func printLoginResponse(resp *http.Response, body string, loggedIn bool) {
+	for name, values := range resp.Header {
+		for _, value := range values {
+			if strings.EqualFold(name, "Set-Cookie") {
+				value = strings.SplitN(value, "=", 2)[0] + "=<hidden>"
+			}
+			fmt.Printf("response header: %s: %s\n", name, value)
+		}
+	}
+	if errMsg := findLoginErrorMessageInHtml(strings.NewReader(body)); errMsg != "" {
+		fmt.Println("switch reports: " + errMsg)
+	}
+	if !loggedIn {
+		fmt.Println("---[LOGIN RESPONSE]---")
+		fmt.Println(body)
+		fmt.Println("---[/LOGIN RESPONSE]---")
+	}
+}
+
 func checkIsLoginRequired(httpResponseBody string) bool {
 	return len(httpResponseBody) < 10 ||
 		strings.Contains(httpResponseBody, "/login.cgi") ||
+		strings.Contains(httpResponseBody, "/login.htm") ||
 		strings.Contains(httpResponseBody, "/wmi/login") ||
 		strings.Contains(httpResponseBody, "/redirect.html")
 }
 
+// sessionCookieNames are the cookies the 30x-family switches use for the session token
+var sessionCookieNames = []string{
+	"SID",      // GS305EPx, GS308EPx
+	"GS108SID", // GS308E (older "Plus" web UI)
+}
+
+// getSessionToken reads the raw Set-Cookie headers instead of resp.Cookies(), because Go's cookie parser
+// silently drops cookies whose value contains characters outside RFC 6265
 func getSessionToken(resp *http.Response) string {
-	cookie := resp.Header.Get("Set-Cookie")
-	var sessionIdPrefixes = [...]string{
-		// can be extended, once GS316 will also use this pattern
-		"SID=", // GS305EPx, GS308EPx
-	}
-	for _, sessionIdPrefix := range sessionIdPrefixes {
-		if strings.HasPrefix(cookie, sessionIdPrefix) {
-			sidVal := cookie[len(sessionIdPrefix):]
-			split := strings.Split(sidVal, ";")
-			return split[0]
+	for _, header := range resp.Header.Values("Set-Cookie") {
+		nameValue := strings.SplitN(header, ";", 2)[0]
+		name, value, found := strings.Cut(nameValue, "=")
+		if !found {
+			continue
+		}
+		for _, sessionCookieName := range sessionCookieNames {
+			if strings.TrimSpace(name) == sessionCookieName {
+				return strings.TrimSpace(value)
+			}
 		}
 	}
 	return FailedAttempt
+}
+
+func findLoginErrorMessageInHtml(reader io.Reader) string {
+	doc, err := goquery.NewDocumentFromReader(reader)
+	if err != nil {
+		return ""
+	}
+	errMsg, _ := doc.Find("#err_msg").First().Attr("value")
+	return errMsg
 }
 
 func findGambitTokenInResponseHtml(reader io.Reader) (gambitToken string) {
@@ -158,7 +222,11 @@ func findGambitTokenInResponseHtml(reader io.Reader) (gambitToken string) {
 
 func getSeedValueFromSwitch(args *GlobalOptions, host string) (string, error) {
 	var url string
-	if isModel30x(args.model) {
+	if args.model == GS308E {
+		// a GET of login.cgi counts as a failed login attempt on the GS308E, which locks the login after a few
+		// tries; its root page serves the same login form and seed
+		url = fmt.Sprintf("http://%s/", host)
+	} else if isModel30x(args.model) {
 		url = fmt.Sprintf("http://%s/login.cgi", host)
 	} else if isModel316(args.model) {
 		url = fmt.Sprintf("http://%s/wmi/login", host)

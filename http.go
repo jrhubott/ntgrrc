@@ -39,13 +39,7 @@ func doHttpRequestAndReadResponse(args *GlobalOptions, httpMethod string, host s
 		return "", err
 	}
 
-	if isModel30x(model) {
-		req.Header.Set("Cookie", "SID="+token)
-	} else if isModel316(model) {
-		req.Header.Set("Cookie", "gambitCookie="+token)
-	} else {
-		panic("model not supported")
-	}
+	req.Header.Set("Cookie", sessionCookieHeader(model, token))
 
 	client := &http.Client{}
 	resp, err := client.Do(req)
@@ -86,4 +80,16 @@ func doUnauthenticatedHttpRequestAndReadResponse(args *GlobalOptions, httpMethod
 	}
 	bytes, err := io.ReadAll(resp.Body)
 	return string(bytes), err
+}
+
+func sessionCookieHeader(model NetgearModel, token string) string {
+	switch {
+	case model == GS308E:
+		return "GS108SID=" + token
+	case isModel30x(model):
+		return "SID=" + token
+	case isModel316(model):
+		return "gambitCookie=" + token
+	}
+	panic("model not supported")
 }

@@ -12,6 +12,7 @@ type NetgearModel string
 
 const (
 	GS30xEPx NetgearModel = "GS30xEPx"
+	GS308E   NetgearModel = "GS308E"
 	GS305EP  NetgearModel = "GS305EP"
 	GS305EPP NetgearModel = "GS305EPP"
 	GS308EP  NetgearModel = "GS308EP"
@@ -21,7 +22,7 @@ const (
 )
 
 func isModel30x(nm NetgearModel) bool {
-	return nm == GS305EP || nm == GS305EPP || nm == GS308EP || nm == GS308EPP || nm == GS30xEPx
+	return nm == GS305EP || nm == GS305EPP || nm == GS308EP || nm == GS308EPP || nm == GS30xEPx || nm == GS308E
 }
 
 func isModel316(nm NetgearModel) bool {
@@ -68,6 +69,10 @@ func detectNetgearModelFromResponse(body string) NetgearModel {
 	}
 	if strings.Contains(strings.ToLower(body), "<title>") && strings.Contains(body, "GS316EP") {
 		return GS316EP
+	}
+	// the GS308E serves its login form directly at "/" with the model in the title
+	if strings.Contains(body, "<title>NETGEAR GS308E</title>") {
+		return GS308E
 	}
 	if strings.Contains(strings.ToLower(body), "<title>") && strings.Contains(body, "Redirect to Login") {
 		return GS30xEPx

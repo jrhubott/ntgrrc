@@ -105,6 +105,23 @@ because the token file's name is derived from the provided ```--address``` devic
 ntgrrc login --address gs305ep --password secret
 ```
 
+#### password file
+
+To avoid typing passwords, put them in ```~/.config/ntgrrc/passwords```, one ```host=password``` line per switch.
+The host must match the ```--address``` you pass to ```login```. A ```*``` host matches any switch not listed.
+Lines starting with ```#``` are ignored.
+
+```
+# ~/.config/ntgrrc/passwords
+192.168.0.22=secret
+gs305ep=other secret
+*=shared secret
+```
+
+The file must not be readable by other users (```chmod 600 ~/.config/ntgrrc/passwords```), otherwise ```login``` refuses it.
+Use ```--password-file``` or the ```NTGRRC_PASSWORD_FILE``` environment variable to read another file.
+A ```--password``` given on the command line wins over the file; without either, ```login``` prompts for the password.
+
 ### show port settings
 
 Once a session is created, you can fetch port settings.

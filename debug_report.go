@@ -63,6 +63,7 @@ func printDebugLoggedIn(args *GlobalOptions, model NetgearModel, host string) {
 			fmt.Sprintf("http://%s/PoEPortConfig.cgi", host),
 			fmt.Sprintf("http://%s/port_status.cgi", host),
 			fmt.Sprintf("http://%s/dashboard.cgi", host),
+			fmt.Sprintf("http://%s/vlan.cgi", host),
 		)
 	}
 	if len(reqUrls) > 0 {

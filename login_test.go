@@ -3,6 +3,7 @@ package main
 import (
 	"github.com/corbym/gocrest/is"
 	"github.com/corbym/gocrest/then"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,6 +25,11 @@ func TestGetSeedValueFromLogin(t *testing.T) {
 			model:        "GS308EPP",
 			fileName:     "login.cgi.html",
 			expectedSeed: "1387882569",
+		},
+		{
+			model:        "GS308E",
+			fileName:     "_root.html",
+			expectedSeed: "1878810374",
 		},
 		{
 			model:        "GS316EP",
@@ -62,4 +68,32 @@ func loadTestFile(model string, fileName string) string {
 		panic(err)
 	}
 	return string(bytes)
+}
+
+func TestGetSessionToken(t *testing.T) {
+	tests := []struct {
+		name       string
+		setCookies []string
+		expected   string
+	}{
+		{name: "SID", setCookies: []string{"SID=abc123;path=/;HttpOnly"}, expected: "abc123"},
+		{name: "GS108SID", setCookies: []string{"GS108SID=def456; path=/"}, expected: "def456"},
+		{name: "session cookie not first", setCookies: []string{"lang=en", "SID=ghi789"}, expected: "ghi789"},
+		{name: "value Go's cookie parser rejects", setCookies: []string{`GS108SID=ab\cd; path=/`}, expected: `ab\cd`},
+		{name: "no session cookie", setCookies: []string{"lang=en"}, expected: FailedAttempt},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			resp := &http.Response{Header: http.Header{"Set-Cookie": test.setCookies}}
+
+			then.AssertThat(t, getSessionToken(resp), is.EqualTo(test.expected))
+		})
+	}
+}
+
+func TestFindLoginErrorMessageInHtml(t *testing.T) {
+	html := `<input type=hidden name='err_msg' id='err_msg' value='The password is invalid.' disabled>`
+
+	then.AssertThat(t, findLoginErrorMessageInHtml(strings.NewReader(html)), is.EqualTo("The password is invalid."))
+	then.AssertThat(t, findLoginErrorMessageInHtml(strings.NewReader(loadTestFile("GS308E", "_root.html"))), is.EqualTo(""))
 }

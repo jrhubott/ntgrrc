@@ -1,0 +1,152 @@
+<div class='box_css'>
+<div class="box-wrapper">
+  <div class="box-header">VLAN</div>
+  <div class="desc">ml141 <span class="sub-txt">ml771</div>
+</div>
+<div class="vlan-wrapper clearfix">
+<div bind="vlan-mod" class="vlan-left-view fadeInRight animated cmn-animation">
+  <div class="preset-box">
+    <ul class="list-5">
+      <li>
+        <span id='fixPos' vlan-mod-str='957' class="header">ml627</span>
+        <p class="desc">ml636</p>
+        <div class='hide'><span class="icon-tick"></span><span class="sub-txt">ml571</span></div>
+        <button name='noVlan' vlan-mod="noVlan" mod-num='0' class="btn-add">ml118</button>
+      </li>
+      <li>
+        <span vlan-mod-str='958' class="header">ml735</span>
+        <p class="desc">ml427</p>
+        <div class='hide'><span class="icon-tick"></span><span class="sub-txt">ml571</span></div>
+        <button name='bscPotBsd' vlan-mod="bscPotBsd" mod-num='1' class="btn-add">ml118</button>
+      </li>
+      <li>
+        <span vlan-mod-str='959' class="header">ml829</span>
+        <p class="desc">ml195</p>
+        <div class='hide'><span class="icon-tick"></span><span class="sub-txt">ml571</span></div>
+        <button name='advPotBsd' vlan-mod="advPotBsd" mod-num='2' class="btn-add">ml118</button>
+      </li>
+      <li>
+        <span vlan-mod-str='960' class="header">ml543</span>
+        <p class="desc">ml912</p>
+        <div class='hide'><span class="icon-tick"></span><span class="sub-txt">ml571</span></div>
+        <button name='bsc8021Q' vlan-mod="bsc8021Q" mod-num='3' class="btn-add">ml118</button>
+      </li>
+      <li>
+        <span vlan-mod-str='961' class="header">ml428</span>
+        <p class="desc">ml522</p>
+        <div class='hide'><span class="icon-tick"></span><span class="sub-txt">ml571</span></div>
+        <button name='adv8021Q' vlan-mod="adv8021Q" mod-num='4' class="btn-add">ml118</button>
+      </li>
+    </ul>
+  </div>
+</div>
+<div bind="vlan-content" class="vlan-right-view animated cmn-animation fadeInRight">
+</div></div>
+</div>
+<input type=hidden id='hash' value="ab15452ca682149524af0b0ab52b73e0">
+<input type=hidden id='vlanMod' value="0">
+<script type="text/javascript">
+function initVlanModSet(){
+  $("[bind='vlan-mod']").on("click", "[vlan-mod]", function(){
+    var modMsg = $(this).parents('li').find('[vlan-mod-str]').attr('vlan-mod-str');
+    toggleModalWindow('submit', "VLAN", 'ml' + modMsg, "CONTINUE");
+    VlanMod.vlanModFlag = $(this).attr('mod-num');
+  });
+}
+function initVlanModIcon(){
+  var vlanMod = $('#vlanMod').val(),
+      curModBtn = $("[mod-num=" + "'" + vlanMod + "'" + "]");
+  curModBtn.addClass('hide');
+  curModBtn.prev().removeClass('hide');
+  curModBtn.parents('li').addClass('active');
+}
+function initShowBox(){
+  $("[bind='vlan-content']").on("click", "[hide]", function(){
+    $($(this).attr("hide")).addClass("hide");
+  });
+  $("[bind='vlan-content']").on("click", "[show]", function(){
+    $($(this).attr("show")).removeClass("hide");
+  });
+  $("[bind='mult-titl']").on("click", ".mult-titl > li", function(){
+    $(this).siblings().removeAttr("active");
+    $(this).attr("active", "active");
+  });
+  $("[bind='pvid-tab']").on("click", ".pvid-tab > li", function(){
+    $("#potBox").html($(this).find(".pot-box").html());
+    $("[detail='pvidMain']").addClass("hide");
+    $("[detail='pvidDetail']").removeClass("hide");
+    $("#curPvidTxt").html($(".vlan1").html());
+  });
+}
+function initSelBtn(){
+  $("#selAll").click(function(){
+    $(".pot-check").prop("checked", true);
+  });
+  $("#rvmAll").click(function(){
+    $(".pot-check").prop("checked", false);
+  });
+  $("[bind='sel-all']").on("click", "[sel-all]", function(){
+    $("[pot-typ]").removeClass('seld-pot');
+    $("[pot-typ=" + "'" + $(this).attr('sel-all') + "'" + "]").addClass('seld-pot');
+  });
+  $("[bind='pot-typ']").on("click", "[pot-typ]", function(){
+    $(this).siblings().removeClass('seld-pot');
+    $(this).addClass('seld-pot');
+  });
+}
+function initPotMod(){
+  $('[pot-mod]').each(function(){
+    var ele = $(this).find('[' + $(this).attr('pot-mod') + ']');
+    ele.siblings().addClass('hide');
+    ele.removeClass('hide');
+  });
+}
+function initDropPvidComma(){
+    $('[pvid-str]').each(function(){
+        $(this).text($(this).text().substring(0, $(this).text().length-2));
+    });
+}
+function initVoState(){
+    if($('#voVlanState').prop('checked')){
+        $('#voVlanContent').removeClass('hide');
+    }else{
+        $('#voVlanContent').addClass('hide');
+    }
+}
+function getTransStr(){
+    var $ele = $('#vlanAdvP-vlan-id-des');
+    var tmpTxt = $ele.text();
+    if (tmpTxt) {
+        $ele.text(MultLang.transParmLang(tmpTxt));
+    }
+}
+$(document).ready(function(){
+  getTransStr();
+  $(".dropdown-toggle").each(function(){dropdownMenu(this);});
+  selectOptions();
+  collapseOrExpandBlock($('[li-header]'), $('[li-btn]'), $('[tab-arrow]'));
+  collapseOrExpandBlock($('[li-header-2]'), $('[li-btn-2]'), $('[tab-arrow-2]'));
+  initVlanModIcon();
+  initShowBox();
+  initSelBtn();
+  initVlanModSet();
+  initPotMod();
+  initDropPvidComma();
+  initVoState();
+  VlanAdvP.initDelVlan();
+  VlanAdvP.initEdtVlan();
+  VlanBscQ.initPotModSel();
+  VlanBscQ.initDelVlan();
+  VlanBscQ.initEdtVlan();
+  VlanAdvQ.initDelVlan();
+  VlanAdvQ.initEdtVlan();
+  VlanAdvQ.initDelOui();
+  VlanAdvQ.initEdtOui();
+  VlanAdvQ.initSaveData();
+  VlanAdvQ.initRecoverData();
+  transPage($('#transContent')[0]);
+  initShowHidTxt();
+  setTimeout(function(){$('#fixPos').css('display', 'inline-block');}, 500);
+  $('.waves-effect').click(function(){initShowHidTxt();}, 200);
+});
+</script>
