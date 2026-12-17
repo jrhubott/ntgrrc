@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -75,7 +74,11 @@ func (vlan *VlanSettingsCommand) Run(args *GlobalOptions) error {
 		return err
 	}
 	if args.model == GS308E {
-		return vlan.runGs308e(args)
+		state, err := requestGs308eVlanPageState(args, vlan.Address)
+		if err != nil {
+			return err
+		}
+		return prettyPrintVlanConfig(args.OutputFormat, state.Config)
 	}
 	page, err := requestPage(args, vlan.Address, fmt.Sprintf("http://%s/vlan.cgi", vlan.Address))
 	if err != nil {
@@ -91,7 +94,8 @@ func (vlan *VlanSettingsCommand) Run(args *GlobalOptions) error {
 	return prettyPrintVlanConfig(args.OutputFormat, config)
 }
 
-// the GS308E has one status page per VLAN mode, each with an Enable/Disable radio button
+// the GS308E has one status page per VLAN mode, each with an Enable/Disable radio button; Advanced 802.1Q
+// (8021qCf.htm) is read separately
 var gs308eVlanModePages = []struct {
 	page string
 	mode VlanMode
@@ -99,32 +103,6 @@ var gs308eVlanModePages = []struct {
 	{"portBsdBsc.htm", VlanModeBasicPortBased},
 	{"portBsdAdv.htm", VlanModeAdvancedPortBased},
 	{"8021qBasic.htm", VlanModeBasic8021Q},
-	{"8021qCf.htm", VlanModeAdvanced8021Q},
-}
-
-func (vlan *VlanSettingsCommand) runGs308e(args *GlobalOptions) error {
-	config := VlanConfig{Mode: VlanModeDisabled}
-	for _, modePage := range gs308eVlanModePages {
-		page, err := requestPage(args, vlan.Address, fmt.Sprintf("http://%s/%s", vlan.Address, modePage.page))
-		if err != nil {
-			return err
-		}
-		if checkIsLoginRequired(page) {
-			return errors.New("no content. please, (re-)login first")
-		}
-		enabled, err := findVlanStatusEnabledInHtml(strings.NewReader(page))
-		if err != nil {
-			return fmt.Errorf("%s: %w", modePage.page, err)
-		}
-		if enabled {
-			config.Mode = modePage.mode
-			break
-		}
-	}
-	if config.Mode != VlanModeDisabled {
-		return fmt.Errorf("showing VLANs in '%s' mode is not supported yet on the GS308E", config.Mode)
-	}
-	return prettyPrintVlanConfig(args.OutputFormat, config)
 }
 
 func findVlanStatusEnabledInHtml(reader io.Reader) (bool, error) {
@@ -296,11 +274,11 @@ func newVlanConfigJson(config VlanConfig) vlanConfigJson {
 }
 
 func printJson(value any) error {
-	bytes, err := json.Marshal(value)
+	text, err := marshalJson(value)
 	if err != nil {
 		return err
 	}
-	fmt.Println(string(bytes))
+	fmt.Println(text)
 	return nil
 }
 

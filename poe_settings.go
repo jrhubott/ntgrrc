@@ -29,7 +29,7 @@ type PoeShowSettingsCommand struct {
 }
 
 func (poe *PoeShowSettingsCommand) Run(args *GlobalOptions) error {
-	if err := ensurePortAndPoeCommandsSupported(args, poe.Address); err != nil {
+	if err := ensurePoeCommandsSupported(args, poe.Address); err != nil {
 		return err
 	}
 	model := args.model
@@ -59,41 +59,7 @@ func (poe *PoeShowSettingsCommand) Run(args *GlobalOptions) error {
 }
 
 func prettyPrintPoePortSettings(model NetgearModel, format OutputFormat, settings []PoePortSetting) {
-	var header = []string{"Port ID", "Port Name", "Port Power", "Mode", "Priority", "Limit Type", "Limit (W)", "Type", "Longer Detection Time"}
-	var content [][]string
-	for _, setting := range settings {
-		var row []string
-		row = append(row, fmt.Sprintf("%d", setting.PortIndex))
-		row = append(row, setting.PortName)
-		row = append(row, asTextPortPower(setting.PortPwr))
-		if isModel316(model) {
-			row = append(row, setting.PwrMode)
-		} else {
-			row = append(row, bidiMapLookup(setting.PwrMode, pwrModeMap))
-		}
-		if isModel316(model) {
-			row = append(row, setting.PortPrio)
-		} else {
-			row = append(row, bidiMapLookup(setting.PortPrio, portPrioMap))
-		}
-		if isModel316(model) {
-			row = append(row, setting.LimitType)
-		} else {
-			row = append(row, bidiMapLookup(setting.LimitType, limitTypeMap))
-		}
-		row = append(row, setting.PwrLimit)
-		if isModel316(model) {
-			row = append(row, setting.DetecType)
-		} else {
-			row = append(row, bidiMapLookup(setting.DetecType, detecTypeMap))
-		}
-		if isModel316(model) {
-			row = append(row, setting.LongerDetect)
-		} else {
-			row = append(row, bidiMapLookup(setting.LongerDetect, longerDetectMap))
-		}
-		content = append(content, row)
-	}
+	header, content := poeSettingsTable(model, settings)
 	switch format {
 	case MarkdownFormat:
 		printMarkdownTable(header, content)
@@ -102,6 +68,37 @@ func prettyPrintPoePortSettings(model NetgearModel, format OutputFormat, setting
 	default:
 		panic("not implemented format: " + format)
 	}
+}
+
+func poeSettingsTable(model NetgearModel, settings []PoePortSetting) (header []string, content [][]string) {
+	header = []string{"Port ID", "Port Name", "Port Power", "Mode", "Priority", "Limit Type", "Limit (W)", "Type", "Longer Detection Time"}
+	for _, setting := range settings {
+		setting = displayPoeSetting(model, setting)
+		content = append(content, []string{
+			fmt.Sprintf("%d", setting.PortIndex),
+			setting.PortName,
+			asTextPortPower(setting.PortPwr),
+			setting.PwrMode,
+			setting.PortPrio,
+			setting.LimitType,
+			setting.PwrLimit,
+			setting.DetecType,
+			setting.LongerDetect,
+		})
+	}
+	return header, content
+}
+
+// displayPoeSetting turns the GS30x value codes into the names shown; the GS316 pages already show names
+func displayPoeSetting(model NetgearModel, setting PoePortSetting) PoePortSetting {
+	if !isModel316(model) {
+		setting.PwrMode = bidiMapLookup(setting.PwrMode, pwrModeMap)
+		setting.PortPrio = bidiMapLookup(setting.PortPrio, portPrioMap)
+		setting.LimitType = bidiMapLookup(setting.LimitType, limitTypeMap)
+		setting.DetecType = bidiMapLookup(setting.DetecType, detecTypeMap)
+		setting.LongerDetect = bidiMapLookup(setting.LongerDetect, longerDetectMap)
+	}
+	return setting
 }
 
 func asTextPortPower(portPwr bool) string {

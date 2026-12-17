@@ -16,7 +16,7 @@ type PoeCyclePowerCommand struct {
 }
 
 func (poe *PoeCyclePowerCommand) Run(args *GlobalOptions) error {
-	if err := ensurePortAndPoeCommandsSupported(args, poe.Address); err != nil {
+	if err := ensurePoeCommandsSupported(args, poe.Address); err != nil {
 		return err
 	}
 	model := args.model
@@ -73,7 +73,7 @@ func (poe *PoeCyclePowerCommand) cyclePowerGs30xEPx(args *GlobalOptions) error {
 	statuses = filter(statuses, func(status PoePortStatus) bool {
 		return slices.Contains(poe.Ports, int(status.PortIndex))
 	})
-
+	prettyPrintPoePortStatus(args.OutputFormat, statuses)
 	return nil
 }
 

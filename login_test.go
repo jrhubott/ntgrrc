@@ -1,9 +1,11 @@
 package main
 
 import (
+	"fmt"
 	"github.com/corbym/gocrest/is"
 	"github.com/corbym/gocrest/then"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -96,4 +98,22 @@ func TestFindLoginErrorMessageInHtml(t *testing.T) {
 
 	then.AssertThat(t, findLoginErrorMessageInHtml(strings.NewReader(html)), is.EqualTo("The password is invalid."))
 	then.AssertThat(t, findLoginErrorMessageInHtml(strings.NewReader(loadTestFile("GS308E", "_root.html"))), is.EqualTo(""))
+}
+
+func TestDoLoginFailsWithoutSessionToken(t *testing.T) {
+	for _, status := range []int{http.StatusOK, http.StatusServiceUnavailable} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(status)
+			fmt.Fprint(w, "busy")
+		}))
+		host := strings.TrimPrefix(server.URL, "http://")
+		dir := t.TempDir()
+
+		err := doLogin(&GlobalOptions{TokenDir: dir, model: GS308EP}, host, "x")
+		server.Close()
+
+		then.AssertThat(t, err, is.Not(is.Nil()))
+		_, statErr := os.Stat(tokenFilename(dir, host))
+		then.AssertThat(t, os.IsNotExist(statErr), is.True())
+	}
 }

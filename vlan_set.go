@@ -65,6 +65,8 @@ type vlanPageState struct {
 	VlanNum      string
 	VoiceVlanID  int
 	VoiceVlanCos string
+	// GS308E only: VLAN ID -> name of the checkbox that selects it for deleting
+	Gs308eCheckboxes map[int]string
 }
 
 type vlanChange struct {
@@ -80,6 +82,9 @@ func (cmd *VlanSetCommand) Run(args *GlobalOptions) error {
 	if err != nil {
 		return err
 	}
+	if args.model == GS308E && cmd.Name != nil && *cmd.Name != "" {
+		return errors.New("the GS308E has no VLAN names; leave out --name")
+	}
 	change, err := planVlanSet(state.Config, cmd.VlanID, cmd.Name, cmd.Tagged, cmd.Untagged, cmd.Exclude)
 	if err != nil {
 		return err
@@ -94,24 +99,11 @@ func (cmd *VlanSetCommand) Run(args *GlobalOptions) error {
 		return result.print(args.OutputFormat)
 	}
 
-	action := "Add"
-	if change.Exists {
-		action = "Apply"
+	if args.model == GS308E {
+		err = gs308eSetVlan(args, cmd.Address, state, cmd.VlanID, change)
+	} else {
+		err = setVlan(args, cmd.Address, state, cmd.VlanID, change)
 	}
-	voiceVlan := "0"
-	if state.VoiceVlanID == cmd.VlanID {
-		voiceVlan = "1" // the switch's UI keeps the voice VLAN flag when editing the voice VLAN
-	}
-	err = postVlanForm(args, cmd.Address, "8021qAdvanced.cgi", []formField{
-		{"hash", state.Hash},
-		{"ACTION", action},
-		{"VLAN_ID", strconv.Itoa(cmd.VlanID)},
-		{"vlanNum", state.VlanNum},
-		{"VLAN_NAME", change.Name},
-		{"hiddenMem", change.Members},
-		{"voiceVLANID", voiceVlan},
-		{"voiceVlanCos", state.VoiceVlanCos},
-	})
 	if err != nil {
 		return err
 	}
@@ -125,6 +117,38 @@ func (cmd *VlanSetCommand) Run(args *GlobalOptions) error {
 	}
 	result.Config = after.Config
 	return result.print(args.OutputFormat)
+}
+
+func setVlan(args *GlobalOptions, host string, state vlanPageState, vlanID int, change vlanChange) error {
+	action := "Add"
+	if change.Exists {
+		action = "Apply"
+	}
+	voiceVlan := "0"
+	if state.VoiceVlanID == vlanID {
+		voiceVlan = "1" // the switch's UI keeps the voice VLAN flag when editing the voice VLAN
+	}
+	return postVlanForm(args, host, "8021qAdvanced.cgi", []formField{
+		{"hash", state.Hash},
+		{"ACTION", action},
+		{"VLAN_ID", strconv.Itoa(vlanID)},
+		{"vlanNum", state.VlanNum},
+		{"VLAN_NAME", change.Name},
+		{"hiddenMem", change.Members},
+		{"voiceVLANID", voiceVlan},
+		{"voiceVlanCos", state.VoiceVlanCos},
+	})
+}
+
+// gs308eSetVlan adds the VLAN if needed, then sets its membership; the GS308E has separate pages for the two
+func gs308eSetVlan(args *GlobalOptions, host string, state vlanPageState, vlanID int, change vlanChange) error {
+	if !change.Exists {
+		err := gs308eAddVlan(args, host, state, vlanID)
+		if err != nil {
+			return err
+		}
+	}
+	return gs308eSetMembers(args, host, state, vlanID, change.Members)
 }
 
 func (cmd *VlanDeleteCommand) Run(args *GlobalOptions) error {
@@ -146,11 +170,15 @@ func (cmd *VlanDeleteCommand) Run(args *GlobalOptions) error {
 		return result.print(args.OutputFormat)
 	}
 
-	err = postVlanForm(args, cmd.Address, "8021qAdvanced.cgi", []formField{
-		{"hash", state.Hash},
-		{"ACTION", "Delete"},
-		{"VLAN_ID", strconv.Itoa(cmd.VlanID)},
-	})
+	if args.model == GS308E {
+		err = gs308eDeleteVlan(args, cmd.Address, state, cmd.VlanID)
+	} else {
+		err = postVlanForm(args, cmd.Address, "8021qAdvanced.cgi", []formField{
+			{"hash", state.Hash},
+			{"ACTION", "Delete"},
+			{"VLAN_ID", strconv.Itoa(cmd.VlanID)},
+		})
+	}
 	if err != nil {
 		return err
 	}
@@ -180,16 +208,13 @@ func (cmd *VlanPvidCommand) Run(args *GlobalOptions) error {
 		return result.print(args.OutputFormat)
 	}
 
-	// the switch's UI sets the PVID one port per request
-	for _, port := range ports {
-		err = postVlanForm(args, cmd.Address, "portPVID.cgi", []formField{
-			{"hash", state.Hash},
-			{"PORT", strconv.Itoa(port)},
-			{"PVID", strconv.Itoa(cmd.Pvid)},
-		})
-		if err != nil {
-			return err
-		}
+	if args.model == GS308E {
+		err = gs308eSetPvid(args, cmd.Address, state, ports, cmd.Pvid)
+	} else {
+		err = setPvid(args, cmd.Address, state, ports, cmd.Pvid)
+	}
+	if err != nil {
+		return err
 	}
 
 	after, err := requestVlanPageState(args, cmd.Address)
@@ -205,9 +230,30 @@ func (cmd *VlanPvidCommand) Run(args *GlobalOptions) error {
 	return result.print(args.OutputFormat)
 }
 
-// requestVlanPageState reads vlan.cgi and requires Advanced 802.1Q mode, which VLAN changes need
+// setPvid sets the PVID one port per request, as the GS30xEP's UI does
+func setPvid(args *GlobalOptions, host string, state vlanPageState, ports []int, pvid int) error {
+	for _, port := range ports {
+		err := postVlanForm(args, host, "portPVID.cgi", []formField{
+			{"hash", state.Hash},
+			{"PORT", strconv.Itoa(port)},
+			{"PVID", strconv.Itoa(pvid)},
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (cmd *VlanModeCommand) Run(args *GlobalOptions) error {
 	target := vlanModeFlags[cmd.Mode]
+	err := ensureModelIs30x(args, cmd.Address)
+	if err != nil {
+		return err
+	}
+	if args.model == GS308E {
+		return errors.New("changing the VLAN mode is not supported on the GS308E yet; use the switch's web UI")
+	}
 	state, err := requestVlanModePage(args, cmd.Address)
 	if err != nil {
 		return err
@@ -270,6 +316,7 @@ func planVlanMode(current VlanMode, target VlanMode, eraseAllowed bool) (action 
 	return action + ", erasing all VLAN settings", true, nil
 }
 
+// requestVlanPageState reads the VLAN configuration and requires Advanced 802.1Q mode, which VLAN changes need
 func requestVlanPageState(args *GlobalOptions, host string) (vlanPageState, error) {
 	state, err := requestVlanPage(args, host)
 	if err != nil {
@@ -287,7 +334,7 @@ func requestVlanPage(args *GlobalOptions, host string) (vlanPageState, error) {
 		return vlanPageState{}, err
 	}
 	if args.model == GS308E {
-		return vlanPageState{}, errors.New("changing VLANs is not supported on the GS308E yet")
+		return requestGs308eVlanPageState(args, host)
 	}
 	page, err := requestPage(args, host, fmt.Sprintf("http://%s/vlan.cgi", host))
 	if err != nil {
@@ -381,7 +428,7 @@ func planVlanSet(config VlanConfig, vlanID int, name *string, tagged []int, unta
 	description := describeMembers(newTagged, newUntagged)
 	if current == nil {
 		change.Changed = true
-		change.Action = fmt.Sprintf("add VLAN %d '%s': %s", vlanID, change.Name, description)
+		change.Action = fmt.Sprintf("add %s: %s", vlanLabel(vlanID, change.Name), description)
 		return change, nil
 	}
 
@@ -396,7 +443,7 @@ func planVlanSet(config VlanConfig, vlanID int, name *string, tagged []int, unta
 		if membersChanged {
 			was += ": " + describeMembers(current.TaggedPorts, current.UntaggedPorts)
 		}
-		change.Action = fmt.Sprintf("change VLAN %d '%s': %s %s)", vlanID, change.Name, description, was)
+		change.Action = fmt.Sprintf("change %s: %s %s)", vlanLabel(vlanID, change.Name), description, was)
 	}
 	return change, nil
 }
@@ -414,7 +461,7 @@ func planVlanDelete(config VlanConfig, vlanID int) (action string, changed bool,
 			return "", false, fmt.Errorf("port %d has PVID %d; change its PVID before deleting VLAN %d", port.Index, vlanID, vlanID)
 		}
 	}
-	return fmt.Sprintf("delete VLAN %d '%s'", vlanID, vlan.Name), true, nil
+	return "delete " + vlanLabel(vlanID, vlan.Name), true, nil
 }
 
 func planPvid(config VlanConfig, ports []int, pvid int) (actions []string, changedPorts []int, err error) {
@@ -436,6 +483,14 @@ func planPvid(config VlanConfig, ports []int, pvid int) (actions []string, chang
 		}
 	}
 	return actions, changedPorts, nil
+}
+
+// vlanLabel names a VLAN in messages, e.g. "VLAN 30 'WAN_BACKUP'", or "VLAN 30" when it has no name
+func vlanLabel(vlanID int, name string) string {
+	if name == "" {
+		return fmt.Sprintf("VLAN %d", vlanID)
+	}
+	return fmt.Sprintf("VLAN %d '%s'", vlanID, name)
 }
 
 func validateVlanName(name string) error {

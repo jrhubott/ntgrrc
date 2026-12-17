@@ -33,7 +33,7 @@ type PoeStatusCommand struct {
 }
 
 func (poe *PoeStatusCommand) Run(args *GlobalOptions) error {
-	if err := ensurePortAndPoeCommandsSupported(args, poe.Address); err != nil {
+	if err := ensurePoeCommandsSupported(args, poe.Address); err != nil {
 		return err
 	}
 	statuses, err := requestPoeStatus(args, poe.Address)

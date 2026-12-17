@@ -1,11 +1,14 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"strings"
+	"syscall"
+	"time"
 )
 
 func requestPage(args *GlobalOptions, host string, url string) (string, error) {
@@ -45,8 +48,7 @@ func doHttpRequestAndReadResponse(args *GlobalOptions, httpMethod string, host s
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
 
-	client := &http.Client{}
-	resp, err := client.Do(req)
+	resp, err := sendHttpRequest(args, req)
 	if err != nil {
 		return "", err
 	}
@@ -68,8 +70,7 @@ func doUnauthenticatedHttpRequestAndReadResponse(args *GlobalOptions, httpMethod
 		return "", err
 	}
 
-	client := &http.Client{}
-	resp, err := client.Do(req)
+	resp, err := sendHttpRequest(args, req)
 	if err != nil {
 		return "", err
 	}
@@ -96,4 +97,36 @@ func sessionCookieHeader(model NetgearModel, token string) string {
 		return "gambitCookie=" + token
 	}
 	panic("model not supported")
+}
+
+// httpGetRetries is how often a GET is retried after the switch dropped the connection; the GS308E does that now and then
+const httpGetRetries = 2
+
+var httpRetryDelay = time.Second
+
+func httpGet(args *GlobalOptions, url string) (*http.Response, error) {
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	return sendHttpRequest(args, req)
+}
+
+// sendHttpRequest sends the request, retrying a GET when the switch dropped the connection. Other requests are
+// not retried: the switch may have applied a change before dropping the connection.
+func sendHttpRequest(args *GlobalOptions, req *http.Request) (*http.Response, error) {
+	client := &http.Client{}
+	resp, err := client.Do(req)
+	for attempt := 1; attempt <= httpGetRetries && req.Method == http.MethodGet && isDroppedConnection(err); attempt++ {
+		if args.Verbose {
+			fmt.Fprintf(os.Stderr, "the switch dropped the connection (%v); retrying\n", err)
+		}
+		time.Sleep(httpRetryDelay)
+		resp, err = client.Do(req)
+	}
+	return resp, err
+}
+
+func isDroppedConnection(err error) bool {
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET)
 }

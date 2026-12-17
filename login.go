@@ -129,15 +129,14 @@ func doLogin(args *GlobalOptions, host string, encryptedPwd string) error {
 		if args.Verbose {
 			printLoginResponse(resp, string(body), token != FailedAttempt)
 		}
-		if token == FailedAttempt && resp.StatusCode == http.StatusOK {
-			return errors.New("login request returned 200 OK, but response did not contain a session token ('SID' or 'GS108SID' cookie). " +
-				"this is known behaviour from the switch. please, wait some minutes and try again later")
+		if token == FailedAttempt {
+			return loginFailedError(resp.StatusCode, "a session token ('SID' or 'GS108SID' cookie)")
 		}
 	}
 	if isModel316(args.model) {
 		token = findGambitTokenInResponseHtml(strings.NewReader(string(body)))
-		if token == FailedAttempt && resp.StatusCode == http.StatusOK {
-			return errors.New("login request returned 200 OK, but response did not contain a token ('Gambit' value in input field) ")
+		if token == FailedAttempt {
+			return loginFailedError(resp.StatusCode, "a token ('Gambit' value in input field)")
 		}
 	}
 
@@ -147,6 +146,16 @@ func doLogin(args *GlobalOptions, host string, encryptedPwd string) error {
 	}
 
 	return nil
+}
+
+// loginFailedError explains a login answer without a session token; a stored token would only make later
+// commands fail with a misleading "please, (re-)login"
+func loginFailedError(statusCode int, expected string) error {
+	if statusCode == http.StatusOK {
+		return fmt.Errorf("login request returned 200 OK, but the response did not contain %s. "+
+			"wrong password? the switch also does this after too many attempts; please, wait some minutes and try again later", expected)
+	}
+	return fmt.Errorf("login failed: the switch answered %d %s without %s", statusCode, http.StatusText(statusCode), expected)
 }
 
 // printLoginResponse shows what the switch answered to a login, without revealing the session token
@@ -241,7 +250,7 @@ func getSeedValueFromSwitch(args *GlobalOptions, host string) (string, error) {
 	if args.Verbose {
 		fmt.Fprintln(os.Stderr, "fetch seed value from: "+url)
 	}
-	resp, err := http.Get(url)
+	resp, err := httpGet(args, url)
 	if err != nil {
 		return "", err
 	}

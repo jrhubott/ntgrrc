@@ -27,3 +27,7 @@ func TestFormatJsonDataTableEscapesValues(t *testing.T) {
 func TestFormatJsonDataTableEmpty(t *testing.T) {
 	then.AssertThat(t, formatJsonDataTable("poe_status", []string{"Port ID"}, nil), is.EqualTo(`{"poe_status":[]}`))
 }
+
+func TestJsonStringKeepsArrowsReadable(t *testing.T) {
+	then.AssertThat(t, jsonString(`port 2: speed Auto -> 100M full & "x"`), is.EqualTo(`"port 2: speed Auto -> 100M full & \"x\""`))
+}

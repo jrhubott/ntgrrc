@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"strings"
 )
@@ -39,7 +38,7 @@ func detectNetgearModel(args *GlobalOptions, host string) (NetgearModel, error) 
 	if args.Verbose {
 		fmt.Fprintln(os.Stderr, "detecting Netgear switch model: "+url)
 	}
-	resp, err := http.Get(url)
+	resp, err := httpGet(args, url)
 	if err != nil {
 		return "", err
 	}
