@@ -380,12 +380,13 @@ whose "Bytes Received" grew most is where the burst came in: the uplink towards 
 It works on the switches that have ```port statistics``` (GS305EP(P), GS308EP(P), GS105PE). It only reads the
 switch; the session from ```login``` is used for all reads, and ```logout``` works as usual afterwards.
 
-```ntgrrc port locate --address gs308ep 192.168.0.239``` (more targets can follow)
+```ntgrrc port locate --address gs308ep 192.168.0.50``` (more targets can follow) shows, for a device on port 3 of a
+switch whose uplink is port 1:
 
 ```markdown
-| Target        | Address       | Port | Bytes Sent (delta) | Burst Bytes | Ratio | Margin | Second-best Port | Uplink |
-|---------------|---------------|------|--------------------|-------------|-------|--------|------------------|--------|
-| 192.168.0.239 | 192.168.0.239 | 1    | 1308185            | 1446000     | 0.90  | 0.87   | 5                | 5      |
+| Target       | Address      | Port | Bytes Sent (delta) | Burst Bytes | Ratio | Margin | Second-best Port | Uplink |
+|--------------|--------------|------|--------------------|-------------|-------|--------|------------------|--------|
+| 192.168.0.50 | 192.168.0.50 | 3    | 1446500            | 1446000     | 1.00  | 0.97   | 4                | 1      |
 ```
 
 * **Ratio** is the port's "Bytes Sent" growth divided by the burst (datagrams plus their UDP, IP and Ethernet
@@ -399,16 +400,19 @@ With ```--output-format json``` the rows come as ```{"port_locate":[{"Target":".
 Options: ```--count``` and ```--size``` (or ```--bytes```) set the burst; ```--repeat N``` measures N times and uses
 the median of each counter, which evens out bursts of other traffic; ```--rate``` (default 5 Mbit/s) paces the
 burst; ```--max-bytes``` (default 5 MB) caps what is sent to each target over all repeats; ```--dry-run``` shows
-what would be sent and reads the counters once, without sending anything.
+what would be sent and reads the counters once, without sending anything. With ```--verbose``` it also prints how
+much each port sent and received during the measurement.
 
 Limits:
 
-* The computer running ntgrrc must reach the target through this switch. A device behind another switch shows up
-  on the port that leads to that switch.
+* The computer running ntgrrc must be connected to the switch's network and reach the target through this switch.
+  A device behind another switch shows up on the port that leads to that switch.
+* It doesn't work over a VPN: the switch then counts the tunnel's packets, which can name the same port (e.g. the
+  uplink) for every device. ntgrrc warns when a target is reached through a VPN or other tunnel interface.
 * The device must be on and awake, so its network port is up. Its firewall may drop the datagrams; that doesn't
   matter, because they cross the switch port anyway. UDP is used so no root rights are needed.
 * Other traffic on the device's port adds noise, more so for a slow burst; ```--repeat``` helps against bursts of it.
-* Datagrams lost on the way to the switch, e.g. over Wi-Fi or a VPN, lower the ratio. When even the uplink got less
+* Datagrams lost on the way to the switch, e.g. over Wi-Fi, lower the ratio. When even the uplink got less
   than ```--min-ratio``` of the burst, ntgrrc says so; try a lower ```--rate```.
 * A counter that was cleared or wrapped during a measurement makes ntgrrc measure once more.
 

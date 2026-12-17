@@ -143,8 +143,9 @@ func TestSendUdpBurstSendsEveryDatagram(t *testing.T) {
 	then.AssertThat(t, <-received, is.EqualTo(50))
 }
 
-// fakeStatisticsSwitch serves a GS105PE's portStatistics.cgi from counters that change between reads
+// fakeStatisticsSwitch serves a GS105PE's or a GS30xEP's portStatistics.cgi from counters that change between reads
 type fakeStatisticsSwitch struct {
+	model    NetgearModel
 	mutex    sync.Mutex
 	ports    []PortStatistics
 	reads    int
@@ -155,7 +156,7 @@ type fakeStatisticsSwitch struct {
 }
 
 func newFakeStatisticsSwitch(t *testing.T, ports int) *fakeStatisticsSwitch {
-	fake := &fakeStatisticsSwitch{}
+	fake := &fakeStatisticsSwitch{model: GS105PE}
 	for port := 1; port <= ports; port++ {
 		fake.ports = append(fake.ports, PortStatistics{Index: port, BytesReceived: 1 << 33, BytesSent: 1 << 34})
 	}
@@ -167,12 +168,16 @@ func newFakeStatisticsSwitch(t *testing.T, ports int) *fakeStatisticsSwitch {
 		if fake.onRead != nil {
 			fake.onRead(fake.reads, fake.ports)
 		}
-		_, _ = w.Write([]byte(classicStatisticsPage(fake.ports)))
+		if fake.model == GS105PE {
+			_, _ = w.Write([]byte(classicStatisticsPage(fake.ports)))
+		} else {
+			_, _ = w.Write([]byte(gs30xEPStatisticsPage(fake.ports)))
+		}
 	}))
 	t.Cleanup(fake.server.Close)
 
 	// the burst reaches the switch on port 1 (the uplink) and leaves it on port 3; port 4 has other traffic
-	previousSend, previousDelay := sendBurst, counterSettleDelay
+	previousSend, previousDelay, previousTunnel := sendBurst, counterSettleDelay, tunnelInterface
 	sendBurst = func(address *net.UDPAddr, count int, size int, _ float64) (int, error) {
 		fake.mutex.Lock()
 		defer fake.mutex.Unlock()
@@ -184,7 +189,8 @@ func newFakeStatisticsSwitch(t *testing.T, ports int) *fakeStatisticsSwitch {
 		return count, nil
 	}
 	counterSettleDelay = 0
-	t.Cleanup(func() { sendBurst, counterSettleDelay = previousSend, previousDelay })
+	tunnelInterface = func(*net.UDPAddr) string { return "" }
+	t.Cleanup(func() { sendBurst, counterSettleDelay, tunnelInterface = previousSend, previousDelay, previousTunnel })
 	return fake
 }
 
@@ -206,8 +212,23 @@ func classicStatisticsPage(ports []PortStatistics) string {
 	return page.String()
 }
 
+// gs30xEPStatisticsPage lays the counters out like a GS305EP's or GS308EP's portStatistics.cgi: two inputs per
+// counter, in the order of the titles "Bytes Received" (ml711), "Bytes Sent" (ml466) and "CRC Error Packets" (ml563)
+func gs30xEPStatisticsPage(ports []PortStatistics) string {
+	page := strings.Builder{}
+	page.WriteString(`<html><body><ul class='statistic-ul'><li><span>ml578</span><span>ml711</span><span>ml466</span><span>ml563</span></li>`)
+	for _, port := range ports {
+		page.WriteString(fmt.Sprintf(`<li><span>%d</span><span></span><span></span><span></span></li>`, port.Index))
+		for _, counter := range []uint64{port.BytesReceived, port.BytesSent, port.CrcErrors} {
+			page.WriteString(fmt.Sprintf(`<input type="hidden" value="%d"><input type="hidden" value="%d">`, counter>>32, counter&0xffffffff))
+		}
+	}
+	page.WriteString("</ul></body></html>")
+	return page.String()
+}
+
 func runPortLocate(t *testing.T, fake *fakeStatisticsSwitch, cmd PortLocateCommand) (string, error) {
-	args := loggedInArgs(t, GS105PE, fake.host())
+	args := loggedInArgs(t, fake.model, fake.host())
 	args.OutputFormat = JsonFormat
 	cmd.Address = fake.host()
 	if cmd.Count == 0 {
@@ -231,6 +252,17 @@ func TestPortLocateOnSimulatedSwitch(t *testing.T) {
 	for _, page := range fake.pages {
 		then.AssertThat(t, page, is.EqualTo("GET /portStatistics.cgi"))
 	}
+}
+
+func TestPortLocateOnSimulatedGs308ep(t *testing.T) {
+	fake := newFakeStatisticsSwitch(t, 8)
+	fake.model = GS308EP
+
+	output, err := runPortLocate(t, fake, PortLocateCommand{Targets: []string{"127.0.0.1"}})
+
+	then.AssertThat(t, err, is.Nil())
+	then.AssertThat(t, output, is.StringContaining(`"Port":"3",`))
+	then.AssertThat(t, output, is.StringContaining(`"Uplink":"1"`))
 }
 
 func TestPortLocateMeasuresAgainAfterCounterReset(t *testing.T) {
@@ -284,17 +316,39 @@ func TestPortLocateRejectsModelsWithoutStatistics(t *testing.T) {
 
 // captureStdout runs run and returns what it printed to stdout
 func captureStdout(t *testing.T, run func()) string {
+	return captureOutput(t, &os.Stdout, run)
+}
+
+// captureOutput runs run and returns what it wrote to *file (os.Stdout or os.Stderr)
+func captureOutput(t *testing.T, file **os.File, run func()) string {
 	reader, writer, err := os.Pipe()
 	then.AssertThat(t, err, is.Nil())
-	stdout := os.Stdout
-	os.Stdout = writer
+	original := *file
+	*file = writer
 	output := make(chan string)
 	go func() {
 		bytes, _ := io.ReadAll(reader)
 		output <- string(bytes)
 	}()
 	run()
-	os.Stdout = stdout
+	*file = original
 	_ = writer.Close()
 	return <-output
+}
+
+func TestPortLocateWarnsAboutTargetReachedThroughTunnel(t *testing.T) {
+	fake := newFakeStatisticsSwitch(t, 5)
+	tunnelInterface = func(*net.UDPAddr) string { return "utun11" }
+
+	var err error
+	warning := captureOutput(t, &os.Stderr, func() {
+		_, err = runPortLocate(t, fake, PortLocateCommand{Targets: []string{"127.0.0.1"}})
+	})
+
+	then.AssertThat(t, err, is.Nil())
+	then.AssertThat(t, warning, is.StringContaining("127.0.0.1 is reached through utun11, a VPN or other tunnel"))
+}
+
+func TestTunnelInterfaceToIgnoresOrdinaryInterfaces(t *testing.T) {
+	then.AssertThat(t, tunnelInterfaceTo(&net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 9}), is.EqualTo(""))
 }

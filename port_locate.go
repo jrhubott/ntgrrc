@@ -35,10 +35,12 @@ const minEthernetFrame = 64
 // maxUdpPayload is the largest UDP payload that fits a standard 1500-byte Ethernet frame without fragments
 const maxUdpPayload = 1472
 
-// sendBurst and counterSettleDelay are variables so tests can replace the network and skip the wait
+// sendBurst, counterSettleDelay and tunnelInterface are variables so tests can replace the network, skip the wait
+// and choose the route
 var (
 	sendBurst          = sendUdpBurst
 	counterSettleDelay = 500 * time.Millisecond
+	tunnelInterface    = tunnelInterfaceTo
 )
 
 // portDelta is how much a port's counters grew between two reads
@@ -76,6 +78,11 @@ func (cmd *PortLocateCommand) Run(args *GlobalOptions) error {
 	for i, target := range cmd.Targets {
 		if addresses[i], err = resolveTarget(target, cmd.UdpPort); err != nil {
 			return err
+		}
+		if tunnel := tunnelInterface(addresses[i]); tunnel != "" && !args.Quiet {
+			fmt.Fprintf(os.Stderr, "%s is reached through %s, a VPN or other tunnel. The switch then counts the tunnel's "+
+				"packets, not a burst to %s, so the result can name the same port for every device. Run port locate on a "+
+				"computer connected to the switch's network.\n", target, tunnel, target)
 		}
 	}
 	burstBytes := int64(cmd.Count) * wireBytes(cmd.Size)
@@ -162,6 +169,36 @@ func resolveTarget(target string, port int) (*net.UDPAddr, error) {
 	return address, nil
 }
 
+// tunnelInterfaceTo returns the name of the network interface the computer would send to address through, if it is
+// a point-to-point interface such as a VPN tunnel, and "" otherwise. Dialing UDP sends nothing.
+func tunnelInterfaceTo(address *net.UDPAddr) string {
+	conn, err := net.DialUDP("udp4", nil, address)
+	if err != nil {
+		return ""
+	}
+	local := conn.LocalAddr().(*net.UDPAddr).IP
+	_ = conn.Close()
+	interfaces, err := net.Interfaces()
+	if err != nil {
+		return ""
+	}
+	for _, iface := range interfaces {
+		addresses, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, interfaceAddress := range addresses {
+			if network, ok := interfaceAddress.(*net.IPNet); ok && network.IP.Equal(local) {
+				if iface.Flags&net.FlagPointToPoint != 0 {
+					return iface.Name
+				}
+				return ""
+			}
+		}
+	}
+	return ""
+}
+
 // locate measures cmd.Repeat times, each time reading the counters, sending a burst and reading them again.
 // A sample whose counters went back is measured once more.
 func (cmd *PortLocateCommand) locate(args *GlobalOptions, target string, address *net.UDPAddr) (portMatch, error) {
@@ -195,7 +232,13 @@ func (cmd *PortLocateCommand) locate(args *GlobalOptions, target string, address
 		samples = append(samples, deltas)
 		bursts = append(bursts, burst)
 	}
-	match := matchPort(medianDeltas(samples), median(bursts), cmd.MinRatio)
+	deltas := medianDeltas(samples)
+	if args.Verbose {
+		for _, delta := range deltas {
+			fmt.Fprintf(os.Stderr, "%s: port %d sent %d bytes, received %d bytes\n", target, delta.Port, delta.Sent, delta.Received)
+		}
+	}
+	match := matchPort(deltas, median(bursts), cmd.MinRatio)
 	match.Target = target
 	match.Address = address.IP.String()
 	return match, nil

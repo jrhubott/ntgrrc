@@ -1,6 +1,14 @@
 
 # ntgrrc (Netgear Remote Control) CHANGELOG
 
+## v0.16.1
+
+* "port locate" warns when a target is reached through a VPN or other tunnel interface. The switch then counts the tunnel's packets instead of the burst, so the result can name the same port, such as the uplink, for every device; run it on a computer connected to the switch's network. The v0.16.0 test over a VPN was affected by this, so its results did not show where the devices are
+* "port locate --verbose" prints how much each port sent and received during the measurement
+* The README's "port locate" example and limits are corrected: it needs a computer on the switch's network, not a VPN connection
+
+----
+
 ## v0.16.0
 
 * Add "port locate --address SWITCH TARGET...", which finds the port a device is on: it sends the device a burst of UDP datagrams and reports the port whose "Bytes Sent" counter grew by about the burst, how sure the match is (ratio and margin over the second-best port, or "unsure"), and the uplink the burst came in on. Options set the burst (--count, --size, --bytes), repeat it and use the median (--repeat), pace it (--rate, default 5 Mbit/s), cap it (--max-bytes, default 5 MB per target), and show the plan without sending (--dry-run). It only reads the switch. Supported on GS305EP(P), GS308EP(P) and GS105PE
