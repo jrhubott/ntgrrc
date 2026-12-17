@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
+	"os"
 	"strings"
 )
 
@@ -12,6 +12,7 @@ type NetgearModel string
 
 const (
 	GS30xEPx NetgearModel = "GS30xEPx"
+	GS308E   NetgearModel = "GS308E"
 	GS305EP  NetgearModel = "GS305EP"
 	GS305EPP NetgearModel = "GS305EPP"
 	GS308EP  NetgearModel = "GS308EP"
@@ -21,7 +22,7 @@ const (
 )
 
 func isModel30x(nm NetgearModel) bool {
-	return nm == GS305EP || nm == GS305EPP || nm == GS308EP || nm == GS308EPP || nm == GS30xEPx
+	return nm == GS305EP || nm == GS305EPP || nm == GS308EP || nm == GS308EPP || nm == GS30xEPx || nm == GS308E
 }
 
 func isModel316(nm NetgearModel) bool {
@@ -35,17 +36,17 @@ func isSupportedModel(modelName string) bool {
 func detectNetgearModel(args *GlobalOptions, host string) (NetgearModel, error) {
 	url := fmt.Sprintf("http://%s/", host)
 	if args.Verbose {
-		fmt.Println("detecting Netgear switch model: " + url)
+		fmt.Fprintln(os.Stderr, "detecting Netgear switch model: "+url)
 	}
-	resp, err := http.Get(url)
+	resp, err := httpGet(args, url)
 	if err != nil {
 		return "", err
 	}
 	if args.Verbose {
-		fmt.Println(fmt.Sprintf("HTTP response code %d", resp.StatusCode))
+		fmt.Fprintln(os.Stderr, fmt.Sprintf("HTTP response code %d", resp.StatusCode))
 	}
 	if resp.StatusCode != 200 {
-		fmt.Println(fmt.Sprintf("Warning: response code was not 200; unusual, but will attempt detection anyway"))
+		fmt.Fprintln(os.Stderr, fmt.Sprintf("Warning: response code was not 200; unusual, but will attempt detection anyway"))
 	}
 	responseBody, err := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
@@ -57,7 +58,7 @@ func detectNetgearModel(args *GlobalOptions, host string) (NetgearModel, error) 
 		return "", errors.New("Can't auto-detect Netgear model from response. You may try using --model parameter ")
 	}
 	if args.Verbose {
-		fmt.Println(fmt.Sprintf("Detected model %s", model))
+		fmt.Fprintln(os.Stderr, fmt.Sprintf("Detected model %s", model))
 	}
 	return model, nil
 }
@@ -68,6 +69,10 @@ func detectNetgearModelFromResponse(body string) NetgearModel {
 	}
 	if strings.Contains(strings.ToLower(body), "<title>") && strings.Contains(body, "GS316EP") {
 		return GS316EP
+	}
+	// the GS308E serves its login form directly at "/" with the model in the title
+	if strings.Contains(body, "<title>NETGEAR GS308E</title>") {
+		return GS308E
 	}
 	if strings.Contains(strings.ToLower(body), "<title>") && strings.Contains(body, "Redirect to Login") {
 		return GS30xEPx

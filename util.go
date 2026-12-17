@@ -51,3 +51,19 @@ func filter[T any](ss []T, test func(T) bool) (ret []T) {
 	}
 	return
 }
+
+// ensurePoeCommandsSupported rejects models without PoE
+func ensurePoeCommandsSupported(args *GlobalOptions, host string) error {
+	model, _, err := readTokenAndModel2GlobalOptions(args, host)
+	if err != nil {
+		return err
+	}
+	return checkPoeCommandsSupported(model)
+}
+
+func checkPoeCommandsSupported(model NetgearModel) error {
+	if model == GS308E {
+		return errors.New("the GS308E has no PoE")
+	}
+	return nil
+}

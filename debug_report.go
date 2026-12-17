@@ -23,13 +23,11 @@ func printDebugNotLoggedIn(args *GlobalOptions, host string, err error) {
 	fmt.Println("---[DEBUG: not logged in]---")
 	fmt.Println(fmt.Sprintf("Not logged in error: %s", err))
 	fmt.Println("Please try to login and run `debug-report` command again, in order to detect the model and get even more debug information")
-	reqUrls := []string{
-		fmt.Sprintf("http://%s/", host),
-		fmt.Sprintf("http://%s/login.cgi", host),
-		fmt.Sprintf("http://%s/wmi/login", host),
-		fmt.Sprintf("http://%s/redirect.html", host),
+	model, detectErr := detectNetgearModel(args, host)
+	if detectErr != nil {
+		fmt.Println("Model detection error: " + detectErr.Error())
 	}
-	for _, reqUrl := range reqUrls {
+	for _, reqUrl := range debugReportLoginPages(model, host) {
 		body, err := doUnauthenticatedHttpRequestAndReadResponse(args, "GET", reqUrl, "")
 		fmt.Println(fmt.Sprintf("---[RESPONSE: %s]---", reqUrl))
 		if err != nil {
@@ -42,29 +40,62 @@ func printDebugNotLoggedIn(args *GlobalOptions, host string, err error) {
 	fmt.Println("---[/DEBUG]---")
 }
 
-func printDebugLoggedIn(args *GlobalOptions, model NetgearModel, host string) {
-	var reqUrls []string
+// debugReportLoginPages lists the pages fetched without a session. The GS308E counts a GET of /login.cgi as a
+// failed login attempt and locks out after a few, so it is skipped there.
+func debugReportLoginPages(model NetgearModel, host string) []string {
+	pages := []string{"/"}
+	if model != GS308E {
+		pages = append(pages, "/login.cgi")
+	}
+	pages = append(pages, "/wmi/login", "/redirect.html")
+	return hostUrls(host, pages)
+}
+
+// debugReportPages lists the pages fetched with a session, for the model or, when it is unknown, for all models
+func debugReportPages(model NetgearModel, host string) []string {
+	if model == GS308E {
+		return hostUrls(host, []string{
+			"/switch_info.htm", "/status.htm", "/rateLimit.htm",
+			"/portBsdBsc.htm", "/portBsdAdv.htm", "/8021qBasic.htm",
+			"/8021qCf.htm", "/8021qMembe.htm", "/portPVID.htm",
+		})
+	}
+	var pages []string
 	if !isModel30x(model) {
-		reqUrls = append(reqUrls,
+		pages = append(pages,
 			// GS316xx
-			fmt.Sprintf("http://%s/iss/specific/poe.html", host),
-			fmt.Sprintf("http://%s/iss/specific/poePortConf.html", host),
-			fmt.Sprintf("http://%s/iss/specific/poePortStatus.html", host),
-			fmt.Sprintf("http://%s/iss/specific/poePortStatus.html?GetData=TRUE", host),
-			fmt.Sprintf("http://%s/iss/specific/getPortRate.html", host),
-			fmt.Sprintf("http://%s/iss/specific/dashboard.html", host),
-			fmt.Sprintf("http://%s/iss/specific/homepage.html", host),
+			"/iss/specific/poe.html",
+			"/iss/specific/poePortConf.html",
+			"/iss/specific/poePortStatus.html",
+			"/iss/specific/poePortStatus.html?GetData=TRUE",
+			"/iss/specific/getPortRate.html",
+			"/iss/specific/dashboard.html",
+			"/iss/specific/homepage.html",
 		)
 	}
 	if !isModel316(model) {
-		reqUrls = append(reqUrls,
+		pages = append(pages,
 			// GS30xxx
-			fmt.Sprintf("http://%s/getPoePortStatus.cgi", host),
-			fmt.Sprintf("http://%s/PoEPortConfig.cgi", host),
-			fmt.Sprintf("http://%s/port_status.cgi", host),
-			fmt.Sprintf("http://%s/dashboard.cgi", host),
+			"/getPoePortStatus.cgi",
+			"/PoEPortConfig.cgi",
+			"/port_status.cgi",
+			"/dashboard.cgi",
+			"/vlan.cgi",
 		)
 	}
+	return hostUrls(host, pages)
+}
+
+func hostUrls(host string, pages []string) []string {
+	urls := make([]string, len(pages))
+	for i, page := range pages {
+		urls[i] = fmt.Sprintf("http://%s%s", host, page)
+	}
+	return urls
+}
+
+func printDebugLoggedIn(args *GlobalOptions, model NetgearModel, host string) {
+	reqUrls := debugReportPages(model, host)
 	if len(reqUrls) > 0 {
 		fmt.Println(fmt.Sprintf("---[DEBUG: model '%s']---", model))
 		for _, reqUrl := range reqUrls {

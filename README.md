@@ -17,15 +17,20 @@ are very welcome**.
 
 A green tick means it was successfully tested. 
 
-| Firmware  | GS305EP(P) | GS308EP  | GS308EPP | GS316EP(P) |
-|-----------|------------|----------|----------|------------|
-| V1.0.0.8  | ✅          | (likely) | ✅        | -          |
-| v1.0.0.10 | ✅          | (likely) | ✅        | -          |
-| V1.0.1.1  | (likely)   | ✅        | (likely) | -          |
-| V1.0.3.4  | -          | -        | -        | ✅          |
-| V1.0.3.7  | -          | -        | -        | ✅          |
-| V1.0.4.4  | -          | -        | -        | ✅          |
-| V2.0.0.11 | -          | -        | ✅       | -           |
+| Firmware   | GS305EP(P) | GS308EP  | GS308EPP | GS316EP(P) | GS308E |
+|------------|------------|----------|----------|------------|--------|
+| V1.0.0.8   | ✅          | (likely) | ✅        | -          | -      |
+| v1.0.0.10  | ✅          | (likely) | ✅        | -          | -      |
+| V1.0.1.1   | (likely)   | ✅        | (likely) | -          | -      |
+| V1.0.1.4   | ✅          | -        | -        | -          | -      |
+| V1.0.3.4   | -          | -        | -        | ✅          | -      |
+| V1.0.3.7   | -          | -        | -        | ✅          | -      |
+| V1.0.4.4   | -          | -        | -        | ✅          | -      |
+| V2.0.0.5   | -          | ✅        | -        | -          | -      |
+| V2.0.0.11  | -          | -        | ✅        | -          | -      |
+| V1.00.10EN | -          | -        | -        | -          | ✅      |
+
+The GS308E is a "Plus" switch without PoE; ntgrrc supports its port and VLAN commands.
 
 Legend: \
 ✅ = successfully tested \
@@ -105,6 +110,164 @@ because the token file's name is derived from the provided ```--address``` devic
 ntgrrc login --address gs305ep --password secret
 ```
 
+#### password file
+
+To avoid typing passwords, put them in ```~/.config/ntgrrc/passwords```, one ```host=password``` line per switch.
+The host must match the ```--address``` you pass to ```login```. A ```*``` host matches any switch not listed.
+Lines starting with ```#``` are ignored.
+
+```
+# ~/.config/ntgrrc/passwords
+192.168.0.22=secret
+gs305ep=other secret
+*=shared secret
+```
+
+The file must not be readable by other users (```chmod 600 ~/.config/ntgrrc/passwords```), otherwise ```login``` refuses it.
+Use ```--password-file``` or the ```NTGRRC_PASSWORD_FILE``` environment variable to read another file.
+A ```--password``` given on the command line wins over the file; without either, ```login``` prompts for the password.
+
+### scripting and Ansible
+
+ntgrrc is safe to call from scripts and automation such as Ansible:
+
+* With ```--output-format=json```, stdout carries only the JSON document. Log messages (```-v```), warnings,
+  the password prompt and errors go to stderr.
+* The exit code is 0 on success and non-zero on any error.
+* ```login``` never waits for input without a terminal: it takes the password from ```--password```,
+  the ```NTGRRC_PASSWORD``` environment variable, or the password file, and fails with a clear error otherwise.
+
+```yaml
+- name: log in to the switch
+  ansible.builtin.command: ntgrrc login --address {{ inventory_hostname }}
+  environment:
+    NTGRRC_PASSWORD: "{{ switch_password }}"  # e.g. from Ansible Vault
+  no_log: true
+  changed_when: false
+
+- name: read the VLAN configuration
+  ansible.builtin.command: ntgrrc --output-format=json vlan settings --address {{ inventory_hostname }}
+  register: vlan_result
+  changed_when: false
+
+- name: use it
+  ansible.builtin.debug:
+    msg: "{{ (vlan_result.stdout | from_json).vlans }}"
+```
+
+The change commands (```vlan set```, ```vlan delete```, ```vlan pvid```, ```vlan mode```, ```port set```,
+```poe set```) compare the requested settings with the switch's current ones and change only what differs.
+They report in their JSON whether they changed anything, and support ```--dry-run``` for Ansible's check mode:
+
+```yaml
+- name: VLAN 20 for IoT
+  ansible.builtin.command: >-
+    ntgrrc --output-format=json vlan set --address {{ inventory_hostname }}
+    --vlan-id 20 --name IoT --tagged 1 --untagged 4
+    {{ '--dry-run' if ansible_check_mode else '' }}
+  check_mode: false
+  register: vlan20
+  changed_when: (vlan20.stdout | from_json).changed
+```
+
+### output formats
+
+```--output-format``` (```-f```) selects ```md``` (default) or ```json```. Both go to stdout; log messages and
+errors go to stderr. On an error, stdout stays empty, stderr gets one ```Error: ...``` line and the exit code is 1
+(80 for invalid command line arguments).
+
+#### md (markdown)
+
+Tables for people to read. Read commands print one table (```vlan settings``` prints a ```VLAN mode: ...``` line,
+then a VLAN table and a port table). Change commands first say what they did, then show the resulting settings:
+
+```markdown
+Changed:
+- port 2: flow control Off -> On
+
+| Port ID | Port Name | Speed | Ingress Limit | Egress Limit | Flow Control | Port Status | Link Speed |
+|---------|-----------|-------|---------------|--------------|--------------|-------------|------------|
+| 2       |           | Auto  | No Limit      | No Limit     | On           | AVAILABLE   | No Speed   |
+```
+
+The first line is ```Changed:```, ```Dry run, would change:``` (with ```--dry-run```) or ```No changes needed.```
+(followed by no action lines). With ```--dry-run``` and without changes, the table shows the current settings.
+
+#### json
+
+One JSON object, on one line. Port and PoE tables are lists of objects whose keys are the markdown table's column
+headers; all their values are strings:
+
+```json
+{"port_settings":[{"Port ID":"1","Port Name":"Uplink","Speed":"Auto","Ingress Limit":"No Limit","Egress Limit":"No Limit","Flow Control":"Off","Port Status":"UP","Link Speed":"1000M full"}]}
+```
+
+| command                     | JSON                                                                           |
+|-----------------------------|--------------------------------------------------------------------------------|
+| ```port settings```         | ```{"port_settings":[...]}```                                                  |
+| ```poe status```            | ```{"poe_status":[...]}```                                                     |
+| ```poe settings```          | ```{"poe_settings":[...]}```                                                   |
+| ```poe cycle```             | ```{"poe_status":[...]}``` of the cycled ports                                 |
+| ```vlan settings```         | ```{"vlan_mode":...,"vlans":[...],"ports":[...]}```, see below                 |
+| ```port set```              | ```{"changed":...,"dry_run":...,"actions":[...],"port_settings":[...]}```      |
+| ```poe set```               | ```{"changed":...,"dry_run":...,"actions":[...],"poe_settings":[...]}```       |
+| ```vlan set/delete/pvid/mode``` | ```{"changed":...,"dry_run":...,"actions":[...],"vlan_mode":...,"vlans":[...],"ports":[...]}``` |
+
+```changed``` and ```dry_run``` are booleans and ```actions``` is a list of strings (empty when nothing changes),
+e.g. ```"port 2: flow control Off -> On"```. The ```port set``` and ```poe set``` tables hold the requested ports.
+
+```vlan settings``` and the VLAN change commands use typed values:
+
+```json
+{"vlan_mode":"Advanced 802.1Q","vlans":[{"vlan_id":30,"name":"WAN_BACKUP","tagged_ports":[1],"untagged_ports":[8]}],"ports":[{"port_id":8,"port_name":"","pvid":30,"vlans":[30]}]}
+```
+
+Lists are never ```null```; a port's ```vlans``` lists the VLANs it is a member of. ```login``` prints nothing,
+```version``` prints the version as plain text and ```debug-report``` prints raw switch responses.
+
+### VLANs
+
+Show the VLAN mode, each VLAN's tagged and untagged ports, and each port's PVID:
+
+```ntgrrc vlan settings --address gs308ep```
+
+```markdown
+VLAN mode: Advanced 802.1Q
+
+| VLAN ID | VLAN Name  | Tagged Ports | Untagged Ports |
+|---------|------------|--------------|----------------|
+| 1       | Default    |              | 1 2 3 4 5 6 7  |
+| 30      | WAN_BACKUP | 1            | 8              |
+
+| Port ID | Port Name | PVID | VLANs |
+|---------|-----------|------|-------|
+| 1       | Uplink    | 1    | 1, 30 |
+| 8       | Starlink  | 30   | 30    |
+```
+
+On switches in Advanced 802.1Q VLAN mode (GS305EP(P), GS308EP(P), GS308E), VLANs can be changed:
+
+* ```vlan set --vlan-id N [--name NAME] [--tagged PORTS] [--untagged PORTS] [--exclude PORTS]``` creates the VLAN,
+  or changes its name and membership. Only the listed ports change; the others keep their membership
+  (or are not members, for a new VLAN).
+* ```vlan delete --vlan-id N``` deletes a VLAN.
+* ```vlan pvid --port PORTS --pvid N``` sets the VLAN for untagged traffic arriving on the ports.
+* ```vlan mode --mode advanced-8021q``` switches the VLAN mode (```disabled```, ```basic-port```, ```advanced-port```,
+  ```basic-8021q```, ```advanced-8021q```). The switch erases all VLAN settings when the mode changes, so leaving any
+  mode other than ```disabled``` also needs ```--erase-vlan-config```. Turning on Advanced 802.1Q puts every port
+  untagged in VLAN 1 with PVID 1.
+
+Each prints what it changed (or that nothing needed changing) and the resulting configuration, and re-reads
+the switch to confirm the change. ```--dry-run``` shows what would change without changing the switch.
+To protect against cutting a port off, a change is refused when it would remove a port from the VLAN that is its
+PVID, delete such a VLAN, set a PVID the port isn't a member of, or leave a VLAN without member ports.
+Change the PVID first in those cases. Be careful with the port that connects you to the switch:
+moving it to another VLAN can cut off access to the switch.
+
+The GS308E has no VLAN or port names, so ```--name``` is refused there. On the GS308E, VLANs are shown and changed
+only in Advanced 802.1Q mode (in other modes ```vlan settings``` shows just the mode), and ```vlan mode``` is not
+supported yet: switch the mode in the switch's web UI.
+
 ### show port settings
 
 Once a session is created, you can fetch port settings.
@@ -129,7 +292,13 @@ Use the ```--output-format=json``` flag, to get JSON output instead.
 
 ### set port settings
 
-ntgrrc is able to set various parameters on switch port(s).
+ntgrrc is able to set various parameters on switch port(s). Only ports whose settings differ from the requested
+ones are changed, and the output starts with what changed (see [output formats](#output-formats)).
+```--dry-run``` shows what would change without changing the switch.
+
+The GS308E supports speed, flow control and rate limits, but has no port names, so ```--name``` is refused there.
+It applies speed and flow control changes in the background, so ```port set``` waits a few seconds for each port.
+Its port status reads ```Up```/```Down```. The GS308E has no PoE, so the ```poe``` commands don't apply to it.
 
 #### Port Name
 
@@ -140,6 +309,9 @@ Use the ```--output-format=json``` flag, to get JSON output instead.
 ```ntgrrc port set -p 1 -n 'port #1' --address gs305ep```
 
 ```markdown
+Changed:
+- port 1: name '' -> port #1
+
 | Port ID | Port Name | Speed | Ingress Limit | Egress Limit | Flow Control |
 |---------|-----------|-------|---------------|--------------|--------------|
 | 1       | port #1   | Auto  | No Limit      | No Limit     | Off          |
@@ -151,6 +323,9 @@ To clear the set name, supply an empty, but quoted string. More than one port nu
 ```ntgrrc port set -p 1 -n '' --address gs305ep```
 
 ```markdown
+Changed:
+- port 1: name port #1 -> ''
+
 | Port ID | Port Name | Speed | Ingress Limit | Egress Limit | Flow Control |
 |---------|-----------|-------|---------------|--------------|--------------|
 | 1       |           | Auto  | No Limit      | No Limit     | Off          |
@@ -165,6 +340,9 @@ Use the ```--output-format=json``` flag, to get JSON output instead.
 ```ntgrrc port set -p 1 -s '100M half' --address gs305ep```
 
 ```markdown
+Changed:
+- port 1: speed Auto -> 100M half
+
 | Port ID | Port Name | Speed     | Ingress Limit | Egress Limit | Flow Control |
 |---------|-----------|-----------|---------------|--------------|--------------|
 | 1       |           | 100M half | No Limit      | No Limit     | Off          |
@@ -179,6 +357,9 @@ Use the ```--output-format=json``` flag, to get JSON output instead.
 ```ntgrrc port set -p 1 -i '16 Mbit/s' --address gs305ep```
 
 ```markdown
+Changed:
+- port 1: ingress limit No Limit -> 16 Mbit/s
+
 | Port ID | Port Name | Speed | Ingress Limit | Egress Limit | Flow Control |
 |---------|-----------|-------|---------------|--------------|--------------|
 | 1       |           | Auto  | 16 Mbit/s     | No Limit     | Off          |
@@ -193,6 +374,9 @@ Use the ```--output-format=json``` flag, to get JSON output instead.
 ```ntgrrc port set -p 1 -o '16 Mbit/s' --address gs305ep```
 
 ```markdown
+Changed:
+- port 1: egress limit No Limit -> 16 Mbit/s
+
 | Port ID | Port Name | Speed | Ingress Limit | Egress Limit | Flow Control |
 |---------|-----------|-------|---------------|--------------|--------------|
 | 1       |           | Auto  | 16 Mbit/s     | 16 Mbit/s    | Off          |
@@ -207,7 +391,9 @@ Use the ```--output-format=json``` flag, to get JSON output instead.
 ```ntgrrc port set -p 1 --flow-control 'On' --address gs305epp```
 
 ```markdown
-ntgrrc port set -p 1 --flow-control 'On' --address test
+Changed:
+- port 1: flow control Off -> On
+
 | Port ID | Port Name | Speed | Ingress Limit | Egress Limit | Flow Control |
 |---------|-----------|-------|---------------|--------------|--------------|
 | 1       |           | Auto  | 16 Mbit/s     | 16 Mbit/s    | On           |
@@ -255,7 +441,9 @@ Use the ```--output-format=json``` flag, to get JSON output instead.
 
 ### set Power Over Ethernet (POE)
 
-ntgrrc is able to set various parameters on PoE port(s).
+ntgrrc is able to set various parameters on PoE port(s). Only ports whose settings differ from the requested
+ones are changed, and the output starts with what changed (see [output formats](#output-formats)).
+```--dry-run``` shows what would change without changing the switch.
 
 #### Port Power
 
@@ -266,6 +454,10 @@ Use the ```--output-format=json``` flag, to get JSON output instead.
 ```ntgrrc poe set -p 3 -p 4 --power enable --address gs305ep```
 
 ```markdown
+Changed:
+- port 3: power disabled -> enabled
+- port 4: power disabled -> enabled
+
 | Port ID | Port Name | Port Power | Mode        | Priority | Limit Type | Limit (W) | Type    | Longer Detection Time |
 |---------|-----------|------------|-------------|----------|------------|-----------|---------|-----------------------|
 | 3       |           | enabled    | Legacy      | High     | User       | 30.0      | IEEE802 | Disable               |
@@ -279,9 +471,12 @@ To change the port power mode, pass the port number using `-p` and `--mode` with
 
 Use the ```--output-format=json``` flag, to get JSON output instead.
 
-```ntgrrc poe set -p 3 -p 5 --mode legacy --address gs305ep```
+```ntgrrc poe set -p 3 -p 4 --mode legacy --address gs305ep```
 
 ```markdown
+Changed:
+- port 4: mode 802.3at -> legacy
+
 | Port ID | Port Name | Port Power | Mode        | Priority | Limit Type | Limit (W) | Type    | Longer Detection Time |
 |---------|-----------|------------|-------------|----------|------------|-----------|---------|-----------------------|
 | 3       |           | enabled    | Legacy      | High     | User       | 30.0      | IEEE802 | Disable               |
@@ -297,6 +492,10 @@ Use the ```--output-format=json``` flag, to get JSON output instead.
 ```ntgrrc poe set -p 3 -p 5 --priority critical --address gs305ep```
 
 ```markdown
+Changed:
+- port 3: priority High -> critical
+- port 5: priority Low -> critical
+
 | Port ID | Port Name | Port Power | Mode        | Priority | Limit Type | Limit (W) | Type    | Longer Detection Time |
 |---------|-----------|------------|-------------|----------|------------|-----------|---------|-----------------------|
 | 3       |           | enabled    | Legacy      | critical | User       | 30.0      | IEEE802 | Disable               |
@@ -306,12 +505,18 @@ Use the ```--output-format=json``` flag, to get JSON output instead.
 #### Power Limit
 
 To change the power limit for a port, pass the port number using `-p` and `--pwr-limit` with the desired limit. More than one port number can be provided. 
+Like their web page, the GS30x switches accept 3.0 to 30.0 W (3.0 to 15.4 W in 802.3af mode). Their default of 31.2 W
+is kept until you change a port's limit.
 
 Use the ```--output-format=json``` flag, to get JSON output instead.
 
 ```ntgrrc poe set -p 3 -p 5 --pwr-limit 5 --address gs305ep```
 
 ```markdown
+Changed:
+- port 3: limit (W) 30.0 -> 5.0
+- port 5: limit (W) 30.0 -> 5.0
+
 | Port ID | Port Name | Port Power | Mode        | Priority | Limit Type | Limit (W) | Type    | Longer Detection Time |
 |---------|-----------|------------|-------------|----------|------------|-----------|---------|-----------------------|
 | 3       |           | enabled    | Legacy      | critical | User       | 5.0       | IEEE802 | Disable               |
@@ -327,6 +532,10 @@ Use the ```--output-format=json``` flag, to get JSON output instead.
 ```ntgrrc poe set -p 3 -p 5 --limit-type class --address gs305ep```
 
 ```markdown
+Changed:
+- port 3: limit type User -> class
+- port 5: limit type User -> class
+
 | Port ID | Port Name | Port Power | Mode        | Priority | Limit Type | Limit (W) | Type    | Longer Detection Time |
 |---------|-----------|------------|-------------|----------|------------|-----------|---------|-----------------------|
 | 3       |           | enabled    | Legacy      | critical | class      | 30.0      | IEEE802 | Disable               |
@@ -342,6 +551,10 @@ Use the ```--output-format=json``` flag, to get JSON output instead.
 ```ntgrrc poe set -p 3 -p 5 --detect-type "4pt 802.3af + Legacy" -a gs305ep```
 
 ```markdown
+Changed:
+- port 3: detection type IEEE802 -> 4pt 802.3af + Legacy
+- port 5: detection type IEEE802 -> 4pt 802.3af + Legacy
+
 | Port ID | Port Name | Port Power | Mode        | Priority | Limit Type | Limit (W) | Type                 | Longer Detection Time |
 |---------|-----------|------------|-------------|----------|------------|-----------|----------------------|-----------------------|
 | 3       |           | enabled    | Legacy      | critical | User       | 30.0      | 4pt 802.3af + Legacy | Disable               |

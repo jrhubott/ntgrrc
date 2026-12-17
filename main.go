@@ -26,6 +26,7 @@ var cli struct {
 	Login     LoginCommand       `cmd:"" name:"login" help:"create a session for further commands (requires admin console password)"`
 	Poe       PoeCommand         `cmd:"" name:"poe" help:"show POE status or change the configuration"`
 	Port      PortCommand        `cmd:"" name:"port" help:"show port status or change the configuration for a port"`
+	Vlan      VlanCommand        `cmd:"" name:"vlan" help:"show or change VLAN configuration"`
 	ShowDebug DebugReportCommand `cmd:"" name:"debug-report" help:"show information from the switch communication, useful for supporting development and bug fixes"`
 }
 
@@ -50,7 +51,7 @@ func main() {
 		TokenDir:     cli.TokenDir,
 	})
 	if err != nil {
-		fmt.Printf("Error: %s\n", err.Error())
+		fmt.Fprintf(os.Stderr, "Error: %s\n", err.Error())
 		os.Exit(1)
 	}
 }

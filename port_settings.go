@@ -19,7 +19,18 @@ type PortSettingsCommand struct {
 }
 
 func (port *PortSettingsCommand) Run(args *GlobalOptions) error {
-	settings, _, err := requestPortSettings(args, port.Address)
+	model, _, err := readTokenAndModel2GlobalOptions(args, port.Address)
+	if err != nil {
+		return err
+	}
+	var settings []PortSetting
+	if model == GS308E {
+		var pages gs308ePortPages
+		pages, err = requestGs308ePortSettings(args, port.Address)
+		settings = pages.Settings
+	} else {
+		settings, _, err = requestPortSettings(args, port.Address)
+	}
 	if err != nil {
 		return err
 	}
@@ -66,34 +77,7 @@ func requestPortSettings(args *GlobalOptions, host string) (portSettings []PortS
 }
 
 func prettyPrintPortSettings(model NetgearModel, format OutputFormat, settings []PortSetting) {
-
-	var header = []string{"Port ID", "Port Name", "Speed", "Ingress Limit", "Egress Limit", "Flow Control", "Port Status", "Link Speed"}
-	var content [][]string
-
-	for _, setting := range settings {
-		var row []string
-		row = append(row, fmt.Sprintf("%d", setting.Index))
-		row = append(row, setting.Name)
-		if isModel30x(model) {
-			setting.Speed = bidiMapLookup(setting.Speed, portSpeedMap)
-		}
-		row = append(row, setting.Speed)
-		if isModel30x(model) {
-			setting.IngressRateLimit = bidiMapLookup(setting.IngressRateLimit, portRateLimitMap)
-		}
-		row = append(row, setting.IngressRateLimit)
-		if isModel30x(model) {
-			setting.EgressRateLimit = bidiMapLookup(setting.EgressRateLimit, portRateLimitMap)
-		}
-		row = append(row, setting.EgressRateLimit)
-		if isModel30x(model) {
-			setting.FlowControl = bidiMapLookup(setting.FlowControl, portFlowControlMap)
-		}
-		row = append(row, setting.FlowControl)
-		row = append(row, setting.PortStatus)
-		row = append(row, setting.LinkSpeed)
-		content = append(content, row)
-	}
+	header, content := portSettingsTable(model, settings)
 	switch format {
 	case MarkdownFormat:
 		printMarkdownTable(header, content)
@@ -102,7 +86,35 @@ func prettyPrintPortSettings(model NetgearModel, format OutputFormat, settings [
 	default:
 		panic("not implemented format: " + format)
 	}
+}
 
+func portSettingsTable(model NetgearModel, settings []PortSetting) (header []string, content [][]string) {
+	header = []string{"Port ID", "Port Name", "Speed", "Ingress Limit", "Egress Limit", "Flow Control", "Port Status", "Link Speed"}
+	for _, setting := range settings {
+		setting = displayPortSetting(model, setting)
+		content = append(content, []string{
+			fmt.Sprintf("%d", setting.Index),
+			setting.Name,
+			setting.Speed,
+			setting.IngressRateLimit,
+			setting.EgressRateLimit,
+			setting.FlowControl,
+			setting.PortStatus,
+			setting.LinkSpeed,
+		})
+	}
+	return header, content
+}
+
+// displayPortSetting turns the GS30x value codes into the names shown; the GS316 pages already show names
+func displayPortSetting(model NetgearModel, setting PortSetting) PortSetting {
+	if isModel30x(model) {
+		setting.Speed = bidiMapLookup(setting.Speed, portSpeedMap)
+		setting.IngressRateLimit = bidiMapLookup(setting.IngressRateLimit, portRateLimitMap)
+		setting.EgressRateLimit = bidiMapLookup(setting.EgressRateLimit, portRateLimitMap)
+		setting.FlowControl = bidiMapLookup(setting.FlowControl, portFlowControlMap)
+	}
+	return setting
 }
 
 func findPortSettingsInHtml(model NetgearModel, reader io.Reader) ([]PortSetting, error) {

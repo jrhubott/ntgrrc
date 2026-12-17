@@ -1,10 +1,14 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
+	"syscall"
+	"time"
 )
 
 func requestPage(args *GlobalOptions, host string, url string) (string, error) {
@@ -22,7 +26,7 @@ func doHttpRequestAndReadResponse(args *GlobalOptions, httpMethod string, host s
 	}
 
 	if args.Verbose {
-		fmt.Println(fmt.Sprintf("send HTTP %s request to: %s", httpMethod, requestUrl))
+		fmt.Fprintln(os.Stderr, fmt.Sprintf("send HTTP %s request to: %s", httpMethod, requestUrl))
 	}
 
 	if isModel316(model) {
@@ -39,22 +43,18 @@ func doHttpRequestAndReadResponse(args *GlobalOptions, httpMethod string, host s
 		return "", err
 	}
 
-	if isModel30x(model) {
-		req.Header.Set("Cookie", "SID="+token)
-	} else if isModel316(model) {
-		req.Header.Set("Cookie", "gambitCookie="+token)
-	} else {
-		panic("model not supported")
+	req.Header.Set("Cookie", sessionCookieHeader(model, token))
+	if httpMethod == http.MethodPost {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
 
-	client := &http.Client{}
-	resp, err := client.Do(req)
+	resp, err := sendHttpRequest(args, req)
 	if err != nil {
 		return "", err
 	}
 	defer resp.Body.Close()
 	if args.Verbose {
-		fmt.Println(resp.Status)
+		fmt.Fprintln(os.Stderr, resp.Status)
 	}
 	bytes, err := io.ReadAll(resp.Body)
 	return string(bytes), err
@@ -62,7 +62,7 @@ func doHttpRequestAndReadResponse(args *GlobalOptions, httpMethod string, host s
 
 func doUnauthenticatedHttpRequestAndReadResponse(args *GlobalOptions, httpMethod string, requestUrl string, requestBody string) (string, error) {
 	if args.Verbose {
-		fmt.Println("Fetching data from: " + requestUrl)
+		fmt.Fprintln(os.Stderr, "Fetching data from: "+requestUrl)
 	}
 
 	req, err := http.NewRequest(httpMethod, requestUrl, strings.NewReader(requestBody))
@@ -70,20 +70,63 @@ func doUnauthenticatedHttpRequestAndReadResponse(args *GlobalOptions, httpMethod
 		return "", err
 	}
 
-	client := &http.Client{}
-	resp, err := client.Do(req)
+	resp, err := sendHttpRequest(args, req)
 	if err != nil {
 		return "", err
 	}
 	defer resp.Body.Close()
 	if args.Verbose {
-		fmt.Println(resp.Status)
+		fmt.Fprintln(os.Stderr, resp.Status)
 		for name, values := range resp.Header {
 			for _, value := range values {
-				fmt.Println(fmt.Sprintf("Response header: '%s' -- '%s'", name, value))
+				fmt.Fprintln(os.Stderr, fmt.Sprintf("Response header: '%s' -- '%s'", name, value))
 			}
 		}
 	}
 	bytes, err := io.ReadAll(resp.Body)
 	return string(bytes), err
+}
+
+func sessionCookieHeader(model NetgearModel, token string) string {
+	switch {
+	case model == GS308E:
+		return "GS108SID=" + token
+	case isModel30x(model):
+		return "SID=" + token
+	case isModel316(model):
+		return "gambitCookie=" + token
+	}
+	panic("model not supported")
+}
+
+// httpGetRetries is how often a GET is retried after the switch dropped the connection; the GS308E does that now and then
+const httpGetRetries = 2
+
+var httpRetryDelay = time.Second
+
+func httpGet(args *GlobalOptions, url string) (*http.Response, error) {
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	return sendHttpRequest(args, req)
+}
+
+// sendHttpRequest sends the request, retrying a GET when the switch dropped the connection. Other requests are
+// not retried: the switch may have applied a change before dropping the connection.
+func sendHttpRequest(args *GlobalOptions, req *http.Request) (*http.Response, error) {
+	client := &http.Client{}
+	resp, err := client.Do(req)
+	for attempt := 1; attempt <= httpGetRetries && req.Method == http.MethodGet && isDroppedConnection(err); attempt++ {
+		if args.Verbose {
+			fmt.Fprintf(os.Stderr, "the switch dropped the connection (%v); retrying\n", err)
+		}
+		time.Sleep(httpRetryDelay)
+		resp, err = client.Do(req)
+	}
+	return resp, err
+}
+
+func isDroppedConnection(err error) bool {
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET)
 }

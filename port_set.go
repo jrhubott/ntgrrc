@@ -4,20 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
-)
-
-type PortSettingKey string
-
-const (
-	Index            PortSettingKey = "Index"
-	Name             PortSettingKey = "Name"
-	Speed            PortSettingKey = "Speed"
-	IngressRateLimit PortSettingKey = "IngressRateLimit"
-	EgressRateLimit  PortSettingKey = "EgressRateLimit"
-	FlowControl      PortSettingKey = "FlowControl"
 )
 
 type PortSetting struct {
@@ -40,18 +28,16 @@ type PortSetCommand struct {
 	IngressRateLimit string  `optional:"" help:"set an incoming rate limit for the port ['1 Mbit/s', '128 Mbit/s', '16 Mbit/s', '2 Mbit/s', '256 Mbit/s', '32 Mbit/s', '4 Mbit/s', '512 Kbit/s', '512 Mbit/s', '64 Mbit/s', '8 Mbit/s', 'No Limit']" short:"i"`
 	EgressRateLimit  string  `optional:"" help:"set an outgoing rate limit for the port ['1 Mbit/s', '128 Mbit/s', '16 Mbit/s', '2 Mbit/s', '256 Mbit/s', '32 Mbit/s', '4 Mbit/s', '512 Kbit/s', '512 Mbit/s', '64 Mbit/s', '8 Mbit/s', 'No Limit']" short:"o"`
 	FlowControl      string  `optional:"" help:"enable/disable flow control on port ['Off', 'On']" short:"c"`
+	DryRun           bool    `optional:"" help:"show what would change without changing the switch"`
 }
 
 func (portSet *PortSetCommand) Run(args *GlobalOptions) error {
-	model := args.model
-	if len(model) == 0 {
-		var err error
-		model, err = detectNetgearModel(args, portSet.Address)
-		if err != nil {
-			return err
-		}
-		args.model = model
-
+	model, _, err := readTokenAndModel2GlobalOptions(args, portSet.Address)
+	if err != nil {
+		return err
+	}
+	if model == GS308E {
+		return portSet.runPortSetGs308e(args)
 	}
 	if isModel30x(model) {
 		return portSet.runPortSetGs30xEPx(args)
@@ -62,68 +48,131 @@ func (portSet *PortSetCommand) Run(args *GlobalOptions) error {
 	panic(fmt.Sprintf("model '%s' not supported", model))
 }
 
+// portPlan is the change of one port; Current and Target hold names, as displayPortSetting gives them
+type portPlan struct {
+	Port    int
+	Current PortSetting
+	Target  PortSetting
+	Changes []settingChange
+}
+
+// canonical checks the requested values and returns them spelled as ntgrrc's value maps spell them
+func (portSet *PortSetCommand) canonical() (PortSetCommand, error) {
+	result := *portSet
+	var err error
+	if result.Speed != "" {
+		if result.Speed, err = canonicalValue(result.Speed, portSpeedMap, "port speed could not be set"); err != nil {
+			return result, err
+		}
+	}
+	if result.IngressRateLimit != "" {
+		if result.IngressRateLimit, err = canonicalValue(result.IngressRateLimit, portRateLimitMap, "ingress rate limit could not be set"); err != nil {
+			return result, err
+		}
+	}
+	if result.EgressRateLimit != "" {
+		if result.EgressRateLimit, err = canonicalValue(result.EgressRateLimit, portRateLimitMap, "egress rate limit could not be set"); err != nil {
+			return result, err
+		}
+	}
+	if result.FlowControl != "" {
+		if result.FlowControl, err = canonicalValue(result.FlowControl, portFlowControlMap, "flow control could not be set"); err != nil {
+			return result, err
+		}
+	}
+	if result.Name != nil && len(*result.Name) > 16 {
+		return result, errors.New("port name could not be set. PortSetting name must be 16 characters or less")
+	}
+	return result, nil
+}
+
+// planPortSet works out which of the requested ports differ from the requested values; portSet must be canonical
+func planPortSet(model NetgearModel, portSet PortSetCommand, settings []PortSetting) ([]portPlan, error) {
+	if model == GS308E && portSet.Name != nil {
+		return nil, errors.New("the GS308E has no port names; leave out --name")
+	}
+	var plans []portPlan
+	for _, port := range portSet.Ports {
+		if port < 1 || port > len(settings) {
+			return nil, fmt.Errorf("given port id %d, doesn't fit in range 1..%d", port, len(settings))
+		}
+		plan := portPlan{Port: port, Current: displayPortSetting(model, settings[port-1])}
+		plan.Target = plan.Current
+		change := func(setting string, target *string, value string, same func(string, string) bool) {
+			if !same(*target, value) {
+				plan.Changes = append(plan.Changes, settingChange{setting, *target, value})
+				*target = value
+			}
+		}
+		if portSet.Name != nil {
+			change("name", &plan.Target.Name, *portSet.Name, func(a, b string) bool { return a == b })
+		}
+		if portSet.Speed != "" {
+			change("speed", &plan.Target.Speed, portSet.Speed, sameSetting)
+		}
+		if portSet.IngressRateLimit != "" {
+			change("ingress limit", &plan.Target.IngressRateLimit, portSet.IngressRateLimit, sameSetting)
+		}
+		if portSet.EgressRateLimit != "" {
+			change("egress limit", &plan.Target.EgressRateLimit, portSet.EgressRateLimit, sameSetting)
+		}
+		if portSet.FlowControl != "" {
+			change("flow control", &plan.Target.FlowControl, portSet.FlowControl, sameSetting)
+		}
+		if len(plan.Changes) > 0 {
+			plans = append(plans, plan)
+		}
+	}
+	if model == GS308E {
+		return plans, checkNotAllPortsDisabled(settings, plans)
+	}
+	return plans, nil
+}
+
+// portSetResult reports the plans and the settings of the requested ports
+func portSetResult(model NetgearModel, portSet PortSetCommand, plans []portPlan, settings []PortSetting) setResult {
+	result := setResult{Changed: len(plans) > 0, DryRun: portSet.DryRun, Item: "port_settings"}
+	for _, plan := range plans {
+		result.Actions = append(result.Actions, describePortChanges(plan.Port, plan.Changes))
+	}
+	result.Header, result.Content = portSettingsTable(model, collectChangedPortConfiguration(portSet.Ports, settings))
+	return result
+}
+
 func (portSet *PortSetCommand) runPortSetGs30xEPx(args *GlobalOptions) error {
+	request, err := portSet.canonical()
+	if err != nil {
+		return err
+	}
 	settings, hash, err := requestPortSettings(args, portSet.Address)
 	if err != nil {
 		return err
 	}
+	plans, err := planPortSet(args.model, request, settings)
+	if err != nil {
+		return err
+	}
+	if len(plans) == 0 || request.DryRun {
+		portSetResult(args.model, request, plans, settings).print(args.OutputFormat)
+		return nil
+	}
 
-	for _, switchPort := range portSet.Ports {
-
-		if switchPort > len(settings) || switchPort < 1 {
-			return errors.New(fmt.Sprintf("given port id %d, doesn't fit in range 1..%d", switchPort, len(settings)))
-		}
-
-		portSetting := settings[switchPort-1]
-
-		// If the port name was not set by the user, set it to the existing name (otherwise an empty port name is always considered to be the
-		// "new" value which blanks the port name on the setting next update)
-		if portSet.Name == nil {
-			portSet.Name = &portSetting.Name
-		}
-
-		name, err := comparePortSettings(Name, portSetting.Name, *portSet.Name)
-		if err != nil {
-			return err
-		}
-
-		speed, err := comparePortSettings(Speed, portSetting.Speed, portSet.Speed)
-		if err != nil {
-			return err
-		}
-
-		ingressRateLimit, err := comparePortSettings(IngressRateLimit, portSetting.IngressRateLimit, portSet.IngressRateLimit)
-		if err != nil {
-			return err
-		}
-
-		egressRateLimit, err := comparePortSettings(EgressRateLimit, portSetting.EgressRateLimit, portSet.EgressRateLimit)
-		if err != nil {
-			return err
-		}
-
-		flowControl, err := comparePortSettings(FlowControl, portSetting.FlowControl, portSet.FlowControl)
-		if err != nil {
-			return err
-		}
-
+	for _, plan := range plans {
 		portUpdateValues := url.Values{
-			"hash": {hash},
-			fmt.Sprintf("%s%d", "port", portSetting.Index): {"checked"},
-			"SPEED":        {speed},
-			"FLOW_CONTROL": {flowControl},
-			"DESCRIPTION":  {name},
-			"IngressRate":  {ingressRateLimit},
-			"EgressRate":   {egressRateLimit},
-			"priority":     {"0"},
+			"hash":                           {hash},
+			fmt.Sprintf("port%d", plan.Port): {"checked"},
+			"SPEED":                          {bidiMapLookup(plan.Target.Speed, portSpeedMap)},
+			"FLOW_CONTROL":                   {bidiMapLookup(plan.Target.FlowControl, portFlowControlMap)},
+			"DESCRIPTION":                    {plan.Target.Name},
+			"IngressRate":                    {bidiMapLookup(plan.Target.IngressRateLimit, portRateLimitMap)},
+			"EgressRate":                     {bidiMapLookup(plan.Target.EgressRateLimit, portRateLimitMap)},
+			"priority":                       {"0"},
 		}
-
 		requestUrl := fmt.Sprintf("http://%s/port_status.cgi", portSet.Address)
 		result, err := postPage(args, portSet.Address, requestUrl, portUpdateValues.Encode())
 		if err != nil {
 			return err
 		}
-
 		if result != "SUCCESS" {
 			return errors.New(result)
 		}
@@ -133,43 +182,42 @@ func (portSet *PortSetCommand) runPortSetGs30xEPx(args *GlobalOptions) error {
 	if err != nil {
 		return err
 	}
-
-	changedPorts := collectChangedPortConfiguration(portSet.Ports, settings)
-	prettyPrintPortSettings(args.model, args.OutputFormat, changedPorts)
-
-	return err
+	portSetResult(args.model, request, plans, settings).print(args.OutputFormat)
+	return nil
 }
 
-func (portSet *PortSetCommand) runPortSetGs316EPx(args *GlobalOptions) (err error) {
+func (portSet *PortSetCommand) runPortSetGs316EPx(args *GlobalOptions) error {
+	request, err := portSet.canonical()
+	if err != nil {
+		return err
+	}
 	_, token, err := readTokenAndModel2GlobalOptions(args, portSet.Address)
 	if err != nil {
 		return err
 	}
-
 	currentSettings, _, err := requestPortSettings(args, portSet.Address)
 	if err != nil {
 		return err
 	}
+	plans, err := planPortSet(args.model, request, currentSettings)
+	if err != nil {
+		return err
+	}
+	if len(plans) == 0 || request.DryRun {
+		portSetResult(args.model, request, plans, currentSettings).print(args.OutputFormat)
+		return nil
+	}
 
-	for _, portId := range portSet.Ports {
-		const gs316MaxPorts = 16
-		if portId < 1 || portId > gs316MaxPorts {
-			return errors.New(fmt.Sprintf("given port id %d, doesn't fit in range 1..%d", portId, gs316MaxPorts))
-		}
-
-		currentSetting := currentSettings[portId-1]
-
-		newSetting, err := createPortSettingUpdatePayloadGs316ep(portSet, currentSetting, token, strconv.Itoa(portId))
+	for _, plan := range plans {
+		newSetting, err := createPortSettingUpdatePayloadGs316ep(&request, currentSettings[plan.Port-1], token, strconv.Itoa(plan.Port))
 		if err != nil {
 			return err
 		}
-
 		requestUrl := fmt.Sprintf("http://%s/iss/specific/dashboard.html", portSet.Address)
 		result, err := postPage(args, portSet.Address, requestUrl, newSetting.Encode())
 		if err != nil {
 			return err
 		}
-
 		if result != "SUCCESS" {
 			return errors.New(result)
 		}
@@ -179,27 +227,23 @@ func (portSet *PortSetCommand) runPortSetGs316EPx(args *GlobalOptions) (err erro
 	if err != nil {
 		return err
 	}
-
-	updatedSettings = filter(updatedSettings, func(status PortSetting) bool {
-		return slices.Contains(portSet.Ports, int(status.Index))
-	})
-	prettyPrintPortSettings(args.model, args.OutputFormat, updatedSettings)
-
-	return err
+	portSetResult(args.model, request, plans, updatedSettings).print(args.OutputFormat)
+	return nil
 }
 
 func createPortSettingUpdatePayloadGs316ep(portSet *PortSetCommand, currentSetting PortSetting, token string, portId string) (url.Values, error) {
-	// If the port name was not set by the user, set it to the existing name (otherwise an empty port name is always considered to be the
-	// "new" value which blanks the port name on the setting next update)
-	if portSet.Name == nil {
-		portSet.Name = &currentSetting.Name
+	// Without a new name, send the port's current one: an empty name would blank it. Kept per port, so that the
+	// other requested ports keep their own names.
+	name := currentSetting.Name
+	if portSet.Name != nil {
+		name = *portSet.Name
 	}
 
 	newSetting := url.Values{
 		"Gambit":    {token},
 		"TYPE":      {"portInfo"},
 		"PORT_NO":   {portId},
-		"PORT_NAME": {*portSet.Name},
+		"PORT_NAME": {name},
 		// default values, for all requests (not entirely sure about the meaning)
 		"COLOR1G":    {"NOTSET"},
 		"COLOR100M":  {"NOTSET"},
@@ -281,49 +325,4 @@ func collectChangedPortConfiguration(ports []int, settings []PortSetting) (chang
 	}
 
 	return changedPorts
-}
-
-func comparePortSettings(name PortSettingKey, defaultValue string, newValue string) (string, error) {
-	if len(newValue) == 0 && name != Name {
-		return defaultValue, nil
-	}
-
-	switch name {
-	case Name:
-		if defaultValue != newValue {
-			if len(newValue) <= 16 {
-				return newValue, nil
-			} else {
-				return defaultValue, errors.New("port name could not be set. PortSetting name must be 16 characters or less")
-			}
-		}
-		return defaultValue, nil
-	case Speed:
-		speed := bidiMapLookup(newValue, portSpeedMap)
-		if speed == unknown {
-			return speed, errors.New("port speed could not be set. Accepted values are: " + valuesAsString(portSpeedMap))
-		}
-		return speed, nil
-	case IngressRateLimit:
-		inRateLimit := bidiMapLookup(newValue, portRateLimitMap)
-		if inRateLimit == unknown {
-			return inRateLimit, errors.New("ingress rate limit could not be set. Accepted values are: " + valuesAsString(portRateLimitMap))
-		}
-		return inRateLimit, nil
-	case EgressRateLimit:
-		outRateLimit := bidiMapLookup(newValue, portRateLimitMap)
-		if outRateLimit == unknown {
-			return outRateLimit, errors.New("egress rate limit could not be set. Accepted values are: " + valuesAsString(portRateLimitMap))
-		}
-		return outRateLimit, nil
-	case FlowControl:
-		flowControl := bidiMapLookup(newValue, portFlowControlMap)
-		if flowControl == unknown {
-			return flowControl, errors.New("flow control could not be set. Accepted values are: " + valuesAsString(portFlowControlMap))
-		}
-		return flowControl, nil
-	default:
-		return defaultValue, errors.New("could not find port setting")
-	}
-
 }

@@ -6,20 +6,8 @@ import (
 	"github.com/PuerkitoBio/goquery"
 	"io"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
-)
-
-type PoeSettingKey string
-
-const (
-	PortPrio     PoeSettingKey = "PortPrio"
-	PwrMode      PoeSettingKey = "PwrMode"
-	LimitType    PoeSettingKey = "LimitType"
-	PwrLimit     PoeSettingKey = "PwrLimit"
-	DetecType    PoeSettingKey = "DetecType"
-	LongerDetect PoeSettingKey = "LongerDetect"
 )
 
 type PoeSetConfigCommand struct {
@@ -32,14 +20,17 @@ type PoeSetConfigCommand struct {
 	PwrLimit     string `optional:"" help:"power limit (W) [e.g. '30.0']" short:"l" name:"pwr-limit"`
 	DetecType    string `optional:"" help:"detection type [IEEE 802, legacy, 4pt 802.3af + Legacy]" short:"e" name:"detect-type"`
 	LongerDetect string `optional:"" help:"longer detection time [enable, disable]" name:"longer-detection-time"`
+	DryRun       bool   `optional:"" help:"show what would change without changing the switch"`
 }
 
 type PoeExt struct {
-	Hash         string
-	PortMaxPower string
+	Hash string
 }
 
 func (poe *PoeSetConfigCommand) Run(args *GlobalOptions) error {
+	if err := ensurePoeCommandsSupported(args, poe.Address); err != nil {
+		return err
+	}
 	model := args.model
 	if len(model) == 0 {
 		var err error
@@ -60,124 +51,236 @@ func (poe *PoeSetConfigCommand) Run(args *GlobalOptions) error {
 	panic(fmt.Sprintf("model %s not supported", model))
 }
 
-func (poe *PoeSetConfigCommand) runPoeSetConfigGs30x(args *GlobalOptions) error {
-	poeExt := &PoeExt{}
-	var adminMode string
+// poePlan is the change of one port; Current and Target hold names, as displayPoeSetting gives them
+type poePlan struct {
+	Port    int
+	Current PoePortSetting
+	Target  PoePortSetting
+	Changes []settingChange
+}
 
+var poePowerValues = map[string]string{"enabled": "enabled", "enable": "enabled", "disabled": "disabled", "disable": "disabled"}
+var poeLongerDetectValues = map[string]string{"2": "disable", "3": "enable"}
+
+// canonical checks the requested values and returns them spelled as ntgrrc's value maps spell them
+func (poe *PoeSetConfigCommand) canonical() (PoeSetConfigCommand, error) {
+	result := *poe
+	var err error
+	if result.PortPwr != "" {
+		power, found := poePowerValues[strings.ToLower(strings.TrimSpace(result.PortPwr))]
+		if !found {
+			return result, errors.New("port power could not be set. Accepted values are: enable, disable")
+		}
+		result.PortPwr = power
+	}
+	if result.PwrMode != "" {
+		if result.PwrMode, err = canonicalValue(result.PwrMode, pwrModeMap, "power mode could not be set"); err != nil {
+			return result, err
+		}
+	}
+	if result.PortPrio != "" {
+		if result.PortPrio, err = canonicalValue(result.PortPrio, portPrioMap, "port priority could not be set"); err != nil {
+			return result, err
+		}
+	}
+	if result.LimitType != "" {
+		if result.LimitType, err = canonicalValue(result.LimitType, limitTypeMap, "limit type could not be set"); err != nil {
+			return result, err
+		}
+	}
+	if result.DetecType != "" {
+		if result.DetecType, err = canonicalValue(result.DetecType, detecTypeMap, "detection type could not be set"); err != nil {
+			return result, err
+		}
+	}
+	if result.LongerDetect != "" {
+		if result.LongerDetect, err = canonicalValue(result.LongerDetect, poeLongerDetectValues, "longer detection time could not be set"); err != nil {
+			return result, err
+		}
+	}
+	if result.PwrLimit != "" {
+		limit, err := strconv.ParseFloat(result.PwrLimit, 64)
+		if err != nil || limit < 3 {
+			return result, fmt.Errorf("invalid power limit value: '%s'; it must be a number of watts, at least 3.0", result.PwrLimit)
+		}
+		result.PwrLimit = strconv.FormatFloat(limit, 'f', 1, 64)
+	}
+	return result, nil
+}
+
+// planPoeSet works out which of the requested ports differ from the requested values; poe must be canonical
+func planPoeSet(model NetgearModel, poe PoeSetConfigCommand, settings []PoePortSetting) ([]poePlan, error) {
+	if isModel316(model) && poe.PwrLimit != "" && poe.LimitType == "" {
+		poe.LimitType = "user" // the GS316 sets a power limit only with the 'user' limit type
+	}
+	var plans []poePlan
+	for _, port := range poe.Ports {
+		if port < 1 || port > len(settings) {
+			return nil, fmt.Errorf("given port id %d, doesn't fit in range 1..%d", port, len(settings))
+		}
+		plan := poePlan{Port: port, Current: displayPoeSetting(model, settings[port-1])}
+		plan.Target = plan.Current
+		change := func(setting string, target *string, value string, same func(string, string) bool) {
+			if value != "" && !same(*target, value) {
+				plan.Changes = append(plan.Changes, settingChange{setting, *target, value})
+				*target = value
+			}
+		}
+		if poe.PortPwr != "" && asTextPortPower(plan.Current.PortPwr) != poe.PortPwr {
+			plan.Changes = append(plan.Changes, settingChange{"power", asTextPortPower(plan.Current.PortPwr), poe.PortPwr})
+			plan.Target.PortPwr = poe.PortPwr == "enabled"
+		}
+		change("mode", &plan.Target.PwrMode, poe.PwrMode, sameSetting)
+		change("priority", &plan.Target.PortPrio, poe.PortPrio, sameSetting)
+		change("limit type", &plan.Target.LimitType, poe.LimitType, sameSetting)
+		change("limit (W)", &plan.Target.PwrLimit, poe.PwrLimit, samePowerLimit)
+		change("detection type", &plan.Target.DetecType, poe.DetecType, sameSetting)
+		change("longer detection time", &plan.Target.LongerDetect, poe.LongerDetect, sameSetting)
+		if len(plan.Changes) > 0 {
+			if isModel30x(model) {
+				if err := checkPoePowerLimitGs30x(plan); err != nil {
+					return nil, err
+				}
+			}
+			plans = append(plans, plan)
+		}
+	}
+	return plans, nil
+}
+
+// checkPoePowerLimitGs30x applies the GS30x web UI's rule to a changed power limit: 3-30 W, or 3-15.4 W in
+// 802.3af mode. A limit the switch set itself (its default is 31.2 W) is left alone while it doesn't change.
+func checkPoePowerLimitGs30x(plan poePlan) error {
+	if samePowerLimit(plan.Current.PwrLimit, plan.Target.PwrLimit) {
+		return nil
+	}
+	limit, _ := strconv.ParseFloat(plan.Target.PwrLimit, 64)
+	max := 30.0
+	if plan.Target.PwrMode == pwrModeMap["0"] {
+		max = 15.4
+	}
+	if limit < 3 || limit > max {
+		return fmt.Errorf("port %d: power limit %s W is out of range for mode %s: 3.0 to %.1f W", plan.Port, plan.Target.PwrLimit, plan.Target.PwrMode, max)
+	}
+	return nil
+}
+
+func samePowerLimit(a string, b string) bool {
+	x, errA := strconv.ParseFloat(a, 64)
+	y, errB := strconv.ParseFloat(b, 64)
+	if errA != nil || errB != nil {
+		return a == b
+	}
+	return x-y < 0.05 && y-x < 0.05
+}
+
+// poeSetResult reports the plans and the settings of the requested ports
+func poeSetResult(model NetgearModel, poe PoeSetConfigCommand, plans []poePlan, settings []PoePortSetting) setResult {
+	result := setResult{Changed: len(plans) > 0, DryRun: poe.DryRun, Item: "poe_settings"}
+	for _, plan := range plans {
+		result.Actions = append(result.Actions, describePortChanges(plan.Port, plan.Changes))
+	}
+	result.Header, result.Content = poeSettingsTable(model, collectChangedPoePortConfiguration(poe.Ports, settings))
+	return result
+}
+
+func (poe *PoeSetConfigCommand) runPoeSetConfigGs30x(args *GlobalOptions) error {
+	request, err := poe.canonical()
+	if err != nil {
+		return err
+	}
+	poeExt := &PoeExt{}
 	currentPoeConfigs, err := requestPoeConfiguration(args, poe.Address, poeExt)
 	if err != nil {
 		return err
 	}
+	plans, err := planPoeSet(args.model, request, currentPoeConfigs)
+	if err != nil {
+		return err
+	}
+	if len(plans) == 0 || request.DryRun {
+		poeSetResult(args.model, request, plans, currentPoeConfigs).print(args.OutputFormat)
+		return nil
+	}
 
-	for _, portId := range poe.Ports {
-		if portId > len(currentPoeConfigs) || portId < 1 {
-			return errors.New(fmt.Sprintf("given port id %d, doesn't fit in range 1..%d", portId, len(currentPoeConfigs)))
-		}
-
-		poeConfig := currentPoeConfigs[portId-1]
-
-		if poe.PortPwr == "enabled" || poe.PortPwr == "enable" {
+	for _, plan := range plans {
+		adminMode := "0"
+		if plan.Target.PortPwr {
 			adminMode = "1"
-		} else if poe.PortPwr == "disabled" || poe.PortPwr == "disable" {
-			adminMode = "0"
-		} else {
-			if poeConfig.PortPwr {
-				adminMode = "1"
-			} else {
-				adminMode = "0"
-			}
 		}
-
-		portPrio, err := comparePoeSettings(PortPrio, poeConfig.PortPrio, poe.PortPrio, poeExt)
-		if err != nil {
-			return err
-		}
-
-		pwrMode, err := comparePoeSettings(PwrMode, poeConfig.PwrMode, poe.PwrMode, poeExt)
-		if err != nil {
-			return err
-		}
-
-		pwrLimitType, err := comparePoeSettings(LimitType, poeConfig.LimitType, poe.LimitType, poeExt)
-		if err != nil {
-			return err
-		}
-
-		pwrLimit, err := comparePoeSettings(PwrLimit, poeConfig.PwrLimit, poe.PwrLimit, poeExt)
-		if err != nil {
-			return err
-		}
-
-		detecType, err := comparePoeSettings(DetecType, poeConfig.DetecType, poe.DetecType, poeExt)
-		if err != nil {
-			return err
-		}
-
-		longerDetect, err := comparePoeSettings(LongerDetect, poeConfig.LongerDetect, poe.LongerDetect, poeExt)
-
 		poeSettings := url.Values{
 			"hash":           {poeExt.Hash},
 			"ACTION":         {"Apply"},
-			"portID":         {strconv.Itoa(int(portId - 1))},
+			"portID":         {strconv.Itoa(plan.Port - 1)},
 			"ADMIN_MODE":     {adminMode},
-			"PORT_PRIO":      {portPrio},
-			"POW_MOD":        {pwrMode},
-			"POW_LIMT_TYP":   {pwrLimitType},
-			"POW_LIMT":       {pwrLimit},
-			"DETEC_TYP":      {detecType},
-			"DISCONNECT_TYP": {longerDetect},
+			"PORT_PRIO":      {bidiMapLookup(plan.Target.PortPrio, portPrioMap)},
+			"POW_MOD":        {bidiMapLookup(plan.Target.PwrMode, pwrModeMap)},
+			"POW_LIMT_TYP":   {bidiMapLookup(plan.Target.LimitType, limitTypeMap)},
+			"POW_LIMT":       {plan.Target.PwrLimit},
+			"DETEC_TYP":      {bidiMapLookup(plan.Target.DetecType, detecTypeMap)},
+			"DISCONNECT_TYP": {bidiMapLookup(plan.Target.LongerDetect, longerDetectMap)},
 		}
-
 		result, err := requestPoeSettingsUpdate(args, poe.Address, poeSettings.Encode())
 		if err != nil {
 			return err
 		}
-
 		if result != "SUCCESS" {
 			return errors.New(result)
 		}
 	}
 
 	updatedPoeConfigs, err := requestPoeConfiguration(args, poe.Address, poeExt)
-	changedPorts := collectChangedPoePortConfiguration(poe.Ports, updatedPoeConfigs)
-	prettyPrintPoePortSettings(args.model, args.OutputFormat, changedPorts)
-	return err
+	if err != nil {
+		return err
+	}
+	poeSetResult(args.model, request, plans, updatedPoeConfigs).print(args.OutputFormat)
+	return nil
 }
 
 func (poe *PoeSetConfigCommand) runPoeSetConfigGs316(args *GlobalOptions) error {
+	request, err := poe.canonical()
+	if err != nil {
+		return err
+	}
 	_, token, err := readTokenAndModel2GlobalOptions(args, poe.Address)
 	if err != nil {
 		return err
 	}
+	poeExt := &PoeExt{}
+	currentPoeConfigs, err := requestPoeConfiguration(args, poe.Address, poeExt)
+	if err != nil {
+		return err
+	}
+	plans, err := planPoeSet(args.model, request, currentPoeConfigs)
+	if err != nil {
+		return err
+	}
+	if len(plans) == 0 || request.DryRun {
+		poeSetResult(args.model, request, plans, currentPoeConfigs).print(args.OutputFormat)
+		return nil
+	}
 
-	for _, portId := range poe.Ports {
-		if portId < 1 || portId > gs316NoPoePorts {
-			return errors.New(fmt.Sprintf("given port id %d, doesn't fit in range 1..%d", portId, gs316NoPoePorts))
-		}
-
-		newPoeConfig, err := poe.createPoeSetConfigPayloadGs316(token, portId)
+	for _, plan := range plans {
+		newPoeConfig, err := request.createPoeSetConfigPayloadGs316(token, plan.Port)
 		if err != nil {
 			return err
 		}
-
 		urlStr := fmt.Sprintf("http://%s/iss/specific/poePortConf.html", poe.Address)
 		result, err := postPage(args, poe.Address, urlStr, newPoeConfig)
 		if err != nil {
 			return err
 		}
-
 		if result != "SUCCESS" {
 			return errors.New(result)
 		}
 	}
 
-	poeExt := &PoeExt{}
-	updatedPoeConf, err := requestPoeConfiguration(args, poe.Address, poeExt)
-	updatedPoeConf = filter(updatedPoeConf, func(status PoePortSetting) bool {
-		return slices.Contains(poe.Ports, int(status.PortIndex))
-	})
-	prettyPrintPoePortSettings(args.model, args.OutputFormat, updatedPoeConf)
-	return err
+	updatedPoeConfigs, err := requestPoeConfiguration(args, poe.Address, poeExt)
+	if err != nil {
+		return err
+	}
+	poeSetResult(args.model, request, plans, updatedPoeConfigs).print(args.OutputFormat)
+	return nil
 }
 
 func (poe *PoeSetConfigCommand) createPoeSetConfigPayloadGs316(token string, portId int) (string, error) {
@@ -297,11 +400,6 @@ func requestPoeConfiguration(args *GlobalOptions, host string, poeExt *PoeExt) (
 		return settings, err
 	}
 
-	poeExt.PortMaxPower, err = findMaxPwrLimitInHtml(args.model, strings.NewReader(settingsPage))
-	if err != nil {
-		return settings, err
-	}
-
 	return settings, nil
 }
 
@@ -326,85 +424,4 @@ func findHashInHtml(model NetgearModel, reader io.Reader) (string, error) {
 		return "", errors.New("could not find hash")
 	}
 	return hash, err
-}
-
-func findMaxPwrLimitInHtml(model NetgearModel, reader io.Reader) (string, error) {
-	if isModel316(model) {
-		return "", nil
-	}
-	doc, err := goquery.NewDocumentFromReader(reader)
-	if err != nil {
-		return "", err
-	}
-
-	limit, exists := doc.Find("input.pwrLimit").Attr("value")
-	if !exists {
-		return "", errors.New("could not find power limit")
-	}
-	return limit, err
-}
-
-func comparePoeSettings(name PoeSettingKey, defaultValue string, newValue string, poeExt *PoeExt) (string, error) {
-	if len(newValue) == 0 {
-		return defaultValue, nil
-	}
-
-	switch name {
-	case PortPrio:
-		portPrio := bidiMapLookup(newValue, portPrioMap)
-		if portPrio == unknown {
-			return portPrio, errors.New("port priority could not be set. Accepted values are: " + valuesAsString(portPrioMap))
-		}
-		return portPrio, nil
-	case PwrMode:
-		pwrMode := bidiMapLookup(newValue, pwrModeMap)
-		if pwrMode == unknown {
-			return pwrMode, errors.New("power mode could not be set. Accepted values are: " + valuesAsString(pwrModeMap))
-		}
-		return pwrMode, nil
-	case LimitType:
-		limitType := bidiMapLookup(newValue, limitTypeMap)
-		if limitType == unknown {
-			return limitType, errors.New("limit type could not be set. Accepted values are: " + valuesAsString(limitTypeMap))
-		}
-		return limitType, nil
-	case PwrLimit:
-		if defaultValue != newValue {
-			value, err := strconv.Atoi(strings.Replace(newValue, ".", "", -1))
-			if err != nil {
-				return defaultValue, errors.New("unable to check power limit")
-			}
-
-			limit, err := strconv.Atoi(strings.Replace(poeExt.PortMaxPower, ".", "", -1))
-			if err != nil {
-				return defaultValue, errors.New("unable to check power limit")
-			}
-
-			if value < 100 {
-				value = value * 10
-			}
-
-			if value > limit || value < 30 {
-				return defaultValue, errors.New(fmt.Sprintf("provided power limit (W) is out of range. Minimum: %s <> Maximum: %s", "3.0", poeExt.PortMaxPower))
-			}
-
-			return newValue, nil
-		}
-		return defaultValue, nil
-	case DetecType:
-		detecType := bidiMapLookup(newValue, detecTypeMap)
-		if detecType == unknown {
-			return detecType, errors.New("detection type could not be set. Accepted values are: " + valuesAsString(detecTypeMap))
-		}
-		return detecType, nil
-	case LongerDetect:
-		longerDetect := bidiMapLookup(newValue, longerDetectMap)
-		if longerDetect == unknown {
-			return longerDetect, errors.New("longer detection type value could not be set. Accepted values are: " + valuesAsString(longerDetectMap))
-		}
-		return longerDetect, nil
-	default:
-		return defaultValue, errors.New("could not find port setting")
-	}
-
 }

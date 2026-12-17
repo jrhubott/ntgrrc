@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 )
@@ -15,6 +16,9 @@ type PoeCyclePowerCommand struct {
 }
 
 func (poe *PoeCyclePowerCommand) Run(args *GlobalOptions) error {
+	if err := ensurePoeCommandsSupported(args, poe.Address); err != nil {
+		return err
+	}
 	model := args.model
 	if len(model) == 0 {
 		var err error
@@ -69,7 +73,7 @@ func (poe *PoeCyclePowerCommand) cyclePowerGs30xEPx(args *GlobalOptions) error {
 	statuses = filter(statuses, func(status PoePortStatus) bool {
 		return slices.Contains(poe.Ports, int(status.PortIndex))
 	})
-
+	prettyPrintPoePortStatus(args.OutputFormat, statuses)
 	return nil
 }
 
@@ -94,7 +98,7 @@ func (poe *PoeCyclePowerCommand) cyclePowerGs316EPx(args *GlobalOptions) error {
 		return err
 	}
 	if args.Verbose {
-		fmt.Println(result)
+		fmt.Fprintln(os.Stderr, result)
 	}
 	if result != "SUCCESS" {
 		return errors.New(result)

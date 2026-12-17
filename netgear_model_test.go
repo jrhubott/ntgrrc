@@ -18,6 +18,11 @@ func TestDetectNetgearModelFromResponse(t *testing.T) {
 			expectedVal: GS30xEPx,
 		},
 		{
+			model:       "GS308E",
+			fileName:    "_root.html",
+			expectedVal: GS308E,
+		},
+		{
 			model:       "GS316EPP",
 			fileName:    "_root.html",
 			expectedVal: GS316EPP,
@@ -41,4 +46,6 @@ func TestIsSupportedModel(t *testing.T) {
 	then.AssertThat(t, isSupportedModel("xxx"), is.False())
 
 	then.AssertThat(t, isSupportedModel("GS305EP"), is.True())
+
+	then.AssertThat(t, isSupportedModel("GS308E"), is.True())
 }

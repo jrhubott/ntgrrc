@@ -1,7 +1,12 @@
 package main
 
 import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/corbym/gocrest/is"
@@ -13,115 +18,6 @@ func TestFindHashInPortHtml(t *testing.T) {
 
 	then.AssertThat(t, err, is.Nil())
 	then.AssertThat(t, hash, is.EqualTo("4f11f5d64ef3fd75a92a9f2ad1de3060"))
-}
-
-func TestComparePortSettingsUnknown(t *testing.T) {
-
-	for _, setting := range []PortSettingKey{Speed, IngressRateLimit, EgressRateLimit, FlowControl} {
-		finalSetting, _ := comparePortSettings(setting, "defaultValue", "newValue")
-		then.AssertThat(t, finalSetting, is.EqualTo(unknown).Reason("when providing a value that does not exist, return unknown to the caller"))
-
-		finalSetting, err := comparePortSettings(setting, "defaultValue", "")
-		then.AssertThat(t, err, is.Nil())
-		then.AssertThat(t, finalSetting, is.EqualTo("defaultValue").Reason("return defaultValue to the caller when newValue is not preent"))
-	}
-
-	setting, err := comparePortSettings("None", "defaultValue", "newValue")
-	then.AssertThat(t, err, is.Not(is.Nil()))
-	then.AssertThat(t, setting, is.EqualTo("defaultValue").Reason("return defaultValue to the caller when comparison is unknown"))
-
-}
-
-func TestCompareSettingsSameName(t *testing.T) {
-
-	name, err := comparePortSettings(Name, "Port Name", "Port Name")
-	then.AssertThat(t, err, is.Nil())
-	then.AssertThat(t, name, is.EqualTo("Port Name"))
-}
-
-func TestCompareSettingsNameLengthLimit(t *testing.T) {
-
-	name, err := comparePortSettings(Name, "Port Name", "OK Port Name")
-	then.AssertThat(t, err, is.Nil())
-	then.AssertThat(t, name, is.EqualTo("OK Port Name").Reason("port names are allowed within a 16 character limit"))
-
-	name, err = comparePortSettings(Name, "Large Port Name", "Larger Port Name")
-	then.AssertThat(t, err, is.Nil())
-	then.AssertThat(t, name, is.EqualTo("Larger Port Name").Reason("port names are allowed to be exactly 16 characters"))
-
-	// Disallow new port names beyond 16 characters
-	name, err = comparePortSettings(Name, "Port Name", "Embiggened Port Name")
-	then.AssertThat(t, err, is.Not(is.Nil()))
-
-	// Allow port names that are smaller and different than the current one
-	name, err = comparePortSettings(Name, "Larger Port Name", "New Port Name")
-	then.AssertThat(t, err, is.Nil())
-	then.AssertThat(t, name, is.EqualTo("New Port Name").Reason("port names are allowed to be changed"))
-
-	// Name is allowed to be blank (unsetting the name for a port)
-	name, err = comparePortSettings(Name, "Port Name", "")
-	then.AssertThat(t, err, is.Nil())
-	then.AssertThat(t, name, is.EqualTo("").Reason("port names are allowed to be blank/unset"))
-
-}
-
-func TestCompareSettingsSpeed(t *testing.T) {
-	for key, value := range portSpeedMap {
-		result, err := comparePortSettings(Speed, value, value)
-		then.AssertThat(t, err, is.Nil())
-		then.AssertThat(t, result, is.EqualTo(key).Reason("Key: "+key+" in portSpeedMap is expected to be value: "+value+" after comparePortSettings()"))
-	}
-
-	// Allow speed changes
-	speed, err := comparePortSettings(Speed, "1", "Disable")
-	then.AssertThat(t, err, is.Nil())
-	then.AssertThat(t, speed, is.EqualTo("2").Reason("port speed index should be 2 if a change to Disable is requested"))
-
-	// Check for an invalid speed and 'unknown'
-	speed, err = comparePortSettings(Speed, "invalid speed", "invalid speed")
-	then.AssertThat(t, err, is.Not(is.Nil()))
-	then.AssertThat(t, speed, is.EqualTo(unknown).Reason("invalid speeds should return an error message and be rejected"))
-
-}
-
-func TestCompareSettingsIngressEgress(t *testing.T) {
-	for _, setting := range []PortSettingKey{IngressRateLimit, EgressRateLimit} {
-		for key, value := range portRateLimitMap {
-			result, err := comparePortSettings(setting, value, value)
-			then.AssertThat(t, err, is.Nil())
-			then.AssertThat(t, result, is.EqualTo(key).Reason("Key: "+key+" in portRateLimitMap is expected to be value: "+value+" after comparePortSettings()"))
-		}
-
-		// Allow limit changes
-		rateLimit, err := comparePortSettings(setting, "1", "512 Mbit/s")
-		then.AssertThat(t, err, is.Nil())
-		then.AssertThat(t, rateLimit, is.EqualTo("12").Reason("'512 Mbit/s' should be an accepted value for ingress or egress"))
-
-		// Check for an invalid limit
-		rateLimit, err = comparePortSettings(setting, "invalid", "invalid")
-		then.AssertThat(t, err, is.Not(is.Nil()))
-		then.AssertThat(t, rateLimit, is.EqualTo(unknown).Reason("an invalid ingress or egress limit cannot be set"))
-	}
-
-}
-
-func TestCompareSettingsFlowControl(t *testing.T) {
-	for key, value := range portFlowControlMap {
-		result, err := comparePortSettings(FlowControl, value, value)
-		then.AssertThat(t, err, is.Nil())
-		then.AssertThat(t, result, is.EqualTo(key).Reason("Key: "+key+" in portFlowControlMap is expected to be value: "+value+" after comparePortSettings()"))
-	}
-
-	// Allow changes in port flow control
-	portFlowControl, err := comparePortSettings(FlowControl, "1", "Off")
-	then.AssertThat(t, err, is.Nil())
-	then.AssertThat(t, portFlowControl, is.EqualTo("2").Reason("flow control is allowed to be turned off"))
-
-	// Check for invalid entry
-	portFlowControl, err = comparePortSettings(FlowControl, "invalid", "invalid")
-	then.AssertThat(t, err, is.Not(is.Nil()))
-	then.AssertThat(t, portFlowControl, is.EqualTo(unknown).Reason("an invalid flow control setting cannot be set"))
-
 }
 
 func TestCollectChangedPortConfiguration(t *testing.T) {
@@ -179,4 +75,97 @@ func TestCreatePortSettingUpdatePayloadGs316ep(t *testing.T) {
 	then.AssertThat(t, value.Encode(), is.StringContaining("EGRESS=7"))
 
 	then.AssertThat(t, value.Encode(), is.StringContaining("FLOW_CONTROL=4"))
+}
+
+// fakePortSwitch serves the GS308EPP dashboard and records the POSTs
+func fakePortSwitch(t *testing.T) (host string, posts *[]string) {
+	dashboard := loadTestFile("GS308EPP", "dashboard.cgi.html")
+	var mutex sync.Mutex
+	posts = &[]string{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			body, _ := io.ReadAll(r.Body)
+			mutex.Lock()
+			*posts = append(*posts, string(body))
+			mutex.Unlock()
+			fmt.Fprint(w, "SUCCESS")
+			return
+		}
+		fmt.Fprint(w, dashboard)
+	}))
+	t.Cleanup(server.Close)
+	return strings.TrimPrefix(server.URL, "http://"), posts
+}
+
+func TestPortSetKeepsEachPortsName(t *testing.T) {
+	host, posts := fakePortSwitch(t)
+	args := &GlobalOptions{OutputFormat: JsonFormat, model: GS308EPP, token: "x"}
+
+	err := (&PortSetCommand{Address: host, Ports: []int{1, 2}, FlowControl: "On"}).Run(args)
+
+	then.AssertThat(t, err, is.Nil())
+	then.AssertThat(t, len(*posts), is.EqualTo(2))
+	then.AssertThat(t, (*posts)[0], is.StringContaining("DESCRIPTION=port+name+1"))
+	then.AssertThat(t, (*posts)[1], is.StringContaining("DESCRIPTION=&"))
+}
+
+func TestPortSetSendsNothingForDryRunOrNoChange(t *testing.T) {
+	host, posts := fakePortSwitch(t)
+	args := &GlobalOptions{OutputFormat: JsonFormat, model: GS308EPP, token: "x"}
+
+	err := (&PortSetCommand{Address: host, Ports: []int{1}, FlowControl: "On", DryRun: true}).Run(args)
+	then.AssertThat(t, err, is.Nil())
+	err = (&PortSetCommand{Address: host, Ports: []int{1, 2}, FlowControl: "off", Speed: "auto"}).Run(args)
+	then.AssertThat(t, err, is.Nil())
+
+	then.AssertThat(t, len(*posts), is.EqualTo(0))
+}
+
+func TestPlanPortSetGs316ComparesDisplayedNames(t *testing.T) {
+	settings, _ := findPortSettingsInHtml(GS316EP, strings.NewReader(loadTestFile("GS316EP", "dashboard.html")))
+
+	plans, err := planTestPortSet(GS316EP, PortSetCommand{Ports: []int{2}, Speed: "10M half", FlowControl: "On"}, settings)
+	then.AssertThat(t, err, is.Nil())
+	then.AssertThat(t, len(plans), is.EqualTo(0))
+
+	plans, err = planTestPortSet(GS316EP, PortSetCommand{Ports: []int{2}, FlowControl: "Off"}, settings)
+	then.AssertThat(t, err, is.Nil())
+	then.AssertThat(t, describePortChanges(plans[0].Port, plans[0].Changes), is.EqualTo("port 2: flow control ON -> Off"))
+}
+
+func TestPortSetCanonicalAcceptsEveryValueInAnyCase(t *testing.T) {
+	for _, value := range portSpeedMap {
+		request, err := (&PortSetCommand{Speed: strings.ToUpper(value)}).canonical()
+		then.AssertThat(t, err, is.Nil())
+		then.AssertThat(t, request.Speed, is.EqualTo(value))
+	}
+	for _, value := range portRateLimitMap {
+		request, err := (&PortSetCommand{IngressRateLimit: strings.ToLower(value), EgressRateLimit: value}).canonical()
+		then.AssertThat(t, err, is.Nil())
+		then.AssertThat(t, request.IngressRateLimit, is.EqualTo(value))
+		then.AssertThat(t, request.EgressRateLimit, is.EqualTo(value))
+	}
+	for _, value := range portFlowControlMap {
+		request, err := (&PortSetCommand{FlowControl: strings.ToLower(value)}).canonical()
+		then.AssertThat(t, err, is.Nil())
+		then.AssertThat(t, request.FlowControl, is.EqualTo(value))
+	}
+}
+
+func TestPortSetCanonicalRejects(t *testing.T) {
+	longName := "Embiggened Port Name"
+	tests := []struct {
+		portSet PortSetCommand
+		message string
+	}{
+		{PortSetCommand{Speed: "1000M"}, "port speed could not be set. Accepted values are: " + valuesAsString(portSpeedMap)},
+		{PortSetCommand{IngressRateLimit: "fast"}, "ingress rate limit could not be set. Accepted values are: " + valuesAsString(portRateLimitMap)},
+		{PortSetCommand{EgressRateLimit: "fast"}, "egress rate limit could not be set. Accepted values are: " + valuesAsString(portRateLimitMap)},
+		{PortSetCommand{FlowControl: "maybe"}, "flow control could not be set. Accepted values are: Off, On"},
+		{PortSetCommand{Name: &longName}, "port name could not be set. PortSetting name must be 16 characters or less"},
+	}
+	for _, test := range tests {
+		_, err := test.portSet.canonical()
+		then.AssertThat(t, err.Error(), is.EqualTo(test.message))
+	}
 }
