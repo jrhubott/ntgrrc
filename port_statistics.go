@@ -26,21 +26,25 @@ func (cmd *PortStatisticsCommand) Run(args *GlobalOptions) error {
 	if err != nil {
 		return err
 	}
-	page, err := requestLoggedInPage(args, cmd.Address, "portStatistics.cgi")
-	if err != nil {
-		return err
-	}
-	find := findPortStatisticsInHtml
-	if args.model == GS105PE {
-		find = findClassicPortStatisticsInHtml
-	}
-	statistics, err := find(strings.NewReader(page))
+	statistics, err := requestPortStatistics(args, cmd.Address)
 	if err != nil {
 		return err
 	}
 	header, content := portStatisticsTable(statistics)
 	printTable(args.OutputFormat, "port_statistics", header, content)
 	return nil
+}
+
+// requestPortStatistics reads the port counters; the model must have been checked with ensureModelIsGs30xEPOrGs105pe
+func requestPortStatistics(args *GlobalOptions, host string) ([]PortStatistics, error) {
+	page, err := requestLoggedInPage(args, host, "portStatistics.cgi")
+	if err != nil {
+		return nil, err
+	}
+	if args.model == GS105PE {
+		return findClassicPortStatisticsInHtml(strings.NewReader(page))
+	}
+	return findPortStatisticsInHtml(strings.NewReader(page))
 }
 
 // portStatisticsCounters is how many counters portStatistics.cgi has per port: bytes received, bytes sent and

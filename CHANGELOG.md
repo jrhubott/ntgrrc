@@ -1,6 +1,15 @@
 
 # ntgrrc (Netgear Remote Control) CHANGELOG
 
+## v0.16.0
+
+* Add "port locate --address SWITCH TARGET...", which finds the port a device is on: it sends the device a burst of UDP datagrams and reports the port whose "Bytes Sent" counter grew by about the burst, how sure the match is (ratio and margin over the second-best port, or "unsure"), and the uplink the burst came in on. Options set the burst (--count, --size, --bytes), repeat it and use the median (--repeat), pace it (--rate, default 5 Mbit/s), cap it (--max-bytes, default 5 MB per target), and show the plan without sending (--dry-run). It only reads the switch. Supported on GS305EP(P), GS308EP(P) and GS105PE
+* The README explains how "port locate" works and its limits: other traffic adds noise, a device behind another switch shows that switch's port, and the device must be awake
+
+"port locate" was tested on a GS308EP over a VPN.
+
+----
+
 ## v0.15.0
 
 * Add GS105PE support (tested with firmware V1.6.0.4): "login", "logout", "port settings", "port set", the VLAN commands except "vlan mode", "port statistics", "igmp settings", "igmp set", "system info", "system backup", "system reboot" and "debug-report". The GS105PE has no PoE ports, port names or VLAN names, so the "poe" commands and "--name" are refused

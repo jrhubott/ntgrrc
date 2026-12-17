@@ -56,6 +56,7 @@ What ntgrrc can do on each switch family:
 | ```vlan set```, ```vlan delete```, ```vlan pvid``` | ✅ ⁴  | -          | ✅ ⁴    | ✅ ⁴ ⁶   |
 | ```vlan mode```                  | ✅                      | -          | -      | -       |
 | ```port statistics```            | ✅                      | -          | -      | ✅       |
+| ```port locate```                | ✅                      | -          | -      | ✅       |
 | ```igmp settings```, ```igmp set``` | ✅                   | -          | -      | ✅ ⁶     |
 | ```system info```                | ✅                      | -          | ✅      | ✅       |
 | ```system backup```              | ✅                      | -          | -      | ✅       |
@@ -82,6 +83,7 @@ and changing the password.
 
 None of these switches can show an LLDP neighbor list or a MAC address table: they are "Plus" switches, which
 don't offer either in their web pages, so ntgrrc can't read them. That needs a fully managed switch.
+```port locate``` finds the port of a device another way, from the port statistics (see [port locate](#port-locate)).
 
 ## download & installation
 
@@ -368,6 +370,47 @@ GS308EP(P), GS105PE). CRC errors usually point to a bad cable or connector.
 ```
 
 The counters keep counting until they're cleared in the switch's web UI.
+
+### port locate
+
+Without a MAC address table, ```port locate``` finds the port a device is on from the port statistics. For each
+target it reads the counters, sends the target a burst of UDP datagrams (by default 1000 datagrams of 1400 bytes,
+1.4 MB on the wire, to port 9), reads the counters again, and picks the port whose "Bytes Sent" grew most. The port
+whose "Bytes Received" grew most is where the burst came in: the uplink towards the computer running ntgrrc.
+It works on the switches that have ```port statistics``` (GS305EP(P), GS308EP(P), GS105PE). It only reads the
+switch; the session from ```login``` is used for all reads, and ```logout``` works as usual afterwards.
+
+```ntgrrc port locate --address gs308ep 192.168.0.239``` (more targets can follow)
+
+```markdown
+| Target        | Address       | Port | Bytes Sent (delta) | Burst Bytes | Ratio | Margin | Second-best Port | Uplink |
+|---------------|---------------|------|--------------------|-------------|-------|--------|------------------|--------|
+| 192.168.0.239 | 192.168.0.239 | 1    | 1308185            | 1446000     | 0.90  | 0.87   | 5                | 5      |
+```
+
+* **Ratio** is the port's "Bytes Sent" growth divided by the burst (datagrams plus their UDP, IP and Ethernet
+  headers). About 1 is a clear match; other traffic on the port adds to it.
+* **Margin** is the ratio minus the second-best port's ratio.
+* **Port** is ```unsure``` when the ratio is below ```--min-ratio``` (default 0.8), or another port's "Bytes Sent"
+  grew by more than half as much.
+
+With ```--output-format json``` the rows come as ```{"port_locate":[{"Target":"...","Port":"1",...}]}```.
+
+Options: ```--count``` and ```--size``` (or ```--bytes```) set the burst; ```--repeat N``` measures N times and uses
+the median of each counter, which evens out bursts of other traffic; ```--rate``` (default 5 Mbit/s) paces the
+burst; ```--max-bytes``` (default 5 MB) caps what is sent to each target over all repeats; ```--dry-run``` shows
+what would be sent and reads the counters once, without sending anything.
+
+Limits:
+
+* The computer running ntgrrc must reach the target through this switch. A device behind another switch shows up
+  on the port that leads to that switch.
+* The device must be on and awake, so its network port is up. Its firewall may drop the datagrams; that doesn't
+  matter, because they cross the switch port anyway. UDP is used so no root rights are needed.
+* Other traffic on the device's port adds noise, more so for a slow burst; ```--repeat``` helps against bursts of it.
+* Datagrams lost on the way to the switch, e.g. over Wi-Fi or a VPN, lower the ratio. When even the uplink got less
+  than ```--min-ratio``` of the burst, ntgrrc says so; try a lower ```--rate```.
+* A counter that was cleared or wrapped during a measurement makes ntgrrc measure once more.
 
 ### IGMP snooping
 
