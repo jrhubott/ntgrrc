@@ -1,6 +1,14 @@
 
 # ntgrrc (Netgear Remote Control) CHANGELOG
 
+## v0.13.1
+
+* Fix "vlan settings" showing ports without a name as "unnamed" on GS30xEP switches; they now have an empty name, as in "port settings"
+* Release checksum files (.sha256) name the file without a folder, so "shasum -a 256 -c" / "sha256sum -c" work next to the download
+* Document the supported features of each switch family in the README
+
+----
+
 ## v0.13.0
 
 * Add VLAN commands: "vlan settings", "vlan set", "vlan delete", "vlan pvid" and "vlan mode" (GS30xEP and GS308E)
