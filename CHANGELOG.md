@@ -1,6 +1,21 @@
 
 # ntgrrc (Netgear Remote Control) CHANGELOG
 
+## v0.14.0
+
+New commands for GS305EP(P) and GS308EP(P):
+
+* Add "system info", which shows the switch's name, model, firmware, MAC address, serial number and IP settings
+* Add "system backup --file FILE", which saves the switch's configuration file (readable only by you) for restoring in the web UI
+* Add "system reboot --yes", which restarts the switch; the session ends with the reboot, so log in again afterwards
+* Add "port statistics", which shows bytes received and sent and CRC errors per port
+* Add "igmp settings" and "igmp set" for IGMP snooping: on/off, its VLAN, blocking unknown multicast, IGMPv3 header validation and the static router port; "igmp set" supports "--dry-run"
+* "debug-report" also includes the IP settings, port statistics and IGMP snooping pages
+
+"system reboot" and "igmp set" are built from the switch's web page and tested against a simulated switch, not yet on a real one.
+
+----
+
 ## v0.13.2
 
 * Add "logout", which ends the session "login" created. The switches allow only a few sessions at a time ("The maximum number of sessions has been reached"), so scripts and Ansible playbooks should log out when they're done. On GS305EP(P) and GS308EP(P) it ends the session on the switch; on GS316EP(P) and GS308E it only removes ntgrrc's token, and the switch ends the session when it times out
