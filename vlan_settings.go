@@ -176,9 +176,13 @@ func findVlanConfigInHtml(reader io.Reader) (VlanConfig, error) {
 			return
 		}
 		pvid, vlans := parsePvidString(li.Find("span[pvid-str]").Text())
+		name := strings.TrimSpace(li.Find(".pot-nam").Text())
+		if li.Find(".pot-nam [unname]").Length() > 0 {
+			name = "" // the switch's "unnamed" placeholder for a port without a name
+		}
 		config.Ports = append(config.Ports, VlanPort{
 			Index: index,
-			Name:  strings.TrimSpace(li.Find(".pot-nam").Text()),
+			Name:  name,
 			Pvid:  pvid,
 			Vlans: vlans,
 		})

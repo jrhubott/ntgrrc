@@ -209,3 +209,16 @@ func TestPlanVlanSetOnFivePortSwitch(t *testing.T) {
 	_, err = planVlanSet(state.Config, 99, nil, []int{6}, nil, nil)
 	then.AssertThat(t, err.Error(), is.EqualTo("port 6 doesn't exist; the switch has ports 1-5"))
 }
+
+func TestFindVlanPortNamesLeavesUnnamedPortsEmpty(t *testing.T) {
+	state, err := findVlanPageStateInHtml(loadTestFile("GS305EP", "vlan_adv8021q.cgi.html"))
+	then.AssertThat(t, err, is.Nil())
+
+	names := []string{}
+	for _, port := range state.Config.Ports {
+		names = append(names, port.Name)
+	}
+
+	// the switch shows "unnamed" for ports without a name; "port settings" reports those as ""
+	then.AssertThat(t, names, is.EqualTo([]string{"Courtyard Camera", "", "", "Backyard AP", "Uplink"}))
+}
