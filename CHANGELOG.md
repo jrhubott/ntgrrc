@@ -1,6 +1,22 @@
 
 # ntgrrc (Netgear Remote Control) CHANGELOG
 
+## v0.13.0
+
+* Add VLAN commands: "vlan settings", "vlan set", "vlan delete", "vlan pvid" and "vlan mode" (GS30xEP and GS308E)
+* Add GS308E support: login, VLANs, "port settings", "port set" and "debug-report" (the GS308E has no PoE, VLAN names or port names)
+* Add a password file (~/.config/ntgrrc/passwords) and the NTGRRC_PASSWORD environment variable; "login" no longer waits for input without a terminal
+* Make output safe for scripts and Ansible: data on stdout, logs and errors on stderr, exit code 0, 1, or 80 for invalid arguments
+* "port set", "poe set" and the VLAN change commands change only what differs, report "changed" and the actions taken, and support "--dry-run"
+* Retry a request when the switch drops the connection
+* Fix "login" reporting success when the switch returned no session
+* Fix "port set" giving every requested port the first port's name
+* Fix "poe set" ignoring invalid values, and check power limits like the switch's web page (3-30 W, 3-15.4 W in 802.3af mode)
+* Fix "poe cycle" printing nothing on GS30xEP switches
+* Document the markdown and JSON output formats, and add the tested GS305EP, GS308EP and GS308E firmware
+
+----
+
 ## v0.12.1
 
 * Fix error using "poe cycle" (#91); many thanks to @demel42 for reporting and @davidk for fixing the issue.
