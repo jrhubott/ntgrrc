@@ -36,6 +36,40 @@ Legend: \
 ✅ = successfully tested \
 `-`  = not available \
 
+### Supported features
+
+What ntgrrc can do on each switch family:
+
+| Command                          | GS305EP(P), GS308EP(P) | GS316EP(P) | GS308E |
+|----------------------------------|------------------------|------------|--------|
+| ```login```                      | ✅                      | ✅          | ✅      |
+| ```port settings```              | ✅                      | ✅          | ✅      |
+| ```port set``` (name)            | ✅                      | ✅          | ❌ ¹    |
+| ```port set``` (speed, rate limits, flow control) | ✅     | ✅          | ✅      |
+| ```poe status```, ```poe settings``` | ✅                  | ✅          | ❌ ²    |
+| ```poe set```, ```poe cycle```   | ✅                      | ✅          | ❌ ²    |
+| ```vlan settings```              | ✅ ³                    | -          | ✅ ³    |
+| ```vlan set```, ```vlan delete```, ```vlan pvid``` | ✅ ⁴  | -          | ✅ ⁴    |
+| ```vlan mode```                  | ✅                      | -          | -      |
+| ```debug-report```               | ✅                      | ✅          | ✅      |
+
+✅ = supported, `-` = not supported by ntgrrc yet, ❌ = the switch doesn't have it
+
+1. The GS308E has no port names (and no VLAN names).
+2. The GS308E has no PoE.
+3. Lists VLANs in Advanced 802.1Q mode, and shows that VLANs are off when they are disabled. In the other modes
+   (port based, Basic 802.1Q) it shows only the mode.
+4. Only in Advanced 802.1Q mode.
+
+The switches' web pages offer more than ntgrrc covers. On the GS30xEP and GS308E, ntgrrc does not (yet) support,
+among others:
+switch name and IP/DHCP settings, port statistics, QoS, broadcast filtering, IGMP snooping, port mirroring,
+loop detection, cable tester, link aggregation (GS30xEP), LEDs and power saving (GS30xEP), firmware upgrades,
+configuration backup and restore, reboot, and changing the password.
+
+None of these switches can show an LLDP neighbor list or a MAC address table: they are "Plus" switches, which
+don't offer either in their web pages, so ntgrrc can't read them. That needs a fully managed switch.
+
 ## download & installation
 
 This tool is build with the Go programming language
