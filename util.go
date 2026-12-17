@@ -66,17 +66,21 @@ func checkPoeCommandsSupported(model NetgearModel) error {
 	if model == GS308E {
 		return errors.New("the GS308E has no PoE")
 	}
+	if model == GS105PE {
+		return errors.New("the GS105PE's web UI has no PoE settings")
+	}
 	return nil
 }
 
-// ensureModelIsGs30xEP rejects models other than the GS305EP(P) and GS308EP(P), whose pages a command was built from
-func ensureModelIsGs30xEP(args *GlobalOptions, host string) error {
+// ensureModelIsGs30xEPOrGs105pe rejects models other than the GS305EP(P), GS308EP(P) and GS105PE, whose pages a
+// command was built from
+func ensureModelIsGs30xEPOrGs105pe(args *GlobalOptions, host string) error {
 	model, _, err := readTokenAndModel2GlobalOptions(args, host)
 	if err != nil {
 		return err
 	}
-	if !isModel30x(model) || model == GS308E {
-		return fmt.Errorf("this command is not supported on the %s yet; it supports the GS305EP(P) and GS308EP(P)", model)
+	if !isGs30xEP(model) && model != GS105PE {
+		return fmt.Errorf("this command is not supported on the %s yet; it supports the GS305EP(P), GS308EP(P) and GS105PE", model)
 	}
 	return nil
 }

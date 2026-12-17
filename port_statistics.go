@@ -22,7 +22,7 @@ type PortStatistics struct {
 }
 
 func (cmd *PortStatisticsCommand) Run(args *GlobalOptions) error {
-	err := ensureModelIsGs30xEP(args, cmd.Address)
+	err := ensureModelIsGs30xEPOrGs105pe(args, cmd.Address)
 	if err != nil {
 		return err
 	}
@@ -30,7 +30,11 @@ func (cmd *PortStatisticsCommand) Run(args *GlobalOptions) error {
 	if err != nil {
 		return err
 	}
-	statistics, err := findPortStatisticsInHtml(strings.NewReader(page))
+	find := findPortStatisticsInHtml
+	if args.model == GS105PE {
+		find = findClassicPortStatisticsInHtml
+	}
+	statistics, err := find(strings.NewReader(page))
 	if err != nil {
 		return err
 	}
@@ -80,6 +84,45 @@ func findPortStatisticsInHtml(reader io.Reader) ([]PortStatistics, error) {
 		statistics[i] = PortStatistics{Index: port, BytesReceived: counters[0], BytesSent: counters[1], CrcErrors: counters[2]}
 	}
 	return statistics, nil
+}
+
+// findClassicPortStatisticsInHtml reads the GS105PE's portStatistics.cgi: a table row per port, with the port
+// number in the first cell, followed by hidden inputs that hold each counter as its upper and lower 32 bits
+func findClassicPortStatisticsInHtml(reader io.Reader) ([]PortStatistics, error) {
+	doc, err := goquery.NewDocumentFromReader(reader)
+	if err != nil {
+		return nil, err
+	}
+	rows := doc.Find("tr.portID")
+	if rows.Length() == 0 {
+		return nil, errors.New("port statistics not found in portStatistics.cgi. Table rows with class portID are expected")
+	}
+	statistics := make([]PortStatistics, 0, rows.Length())
+	var parseErr error
+	rows.EachWithBreak(func(_ int, row *goquery.Selection) bool {
+		port, err := strconv.Atoi(strings.TrimSpace(row.Find("td").First().Text()))
+		if err != nil {
+			parseErr = fmt.Errorf("unexpected port number in portStatistics.cgi: %w", err)
+			return false
+		}
+		values := row.Find("input[type=hidden]").Map(func(_ int, input *goquery.Selection) string {
+			return input.AttrOr("value", "")
+		})
+		if len(values) != portStatisticsCounters*2 {
+			parseErr = fmt.Errorf("portStatistics.cgi has %d counter values for port %d; expected %d", len(values), port, portStatisticsCounters*2)
+			return false
+		}
+		counters := make([]uint64, portStatisticsCounters)
+		for c := range counters {
+			if counters[c], err = joinCounter(values[c*2], values[c*2+1]); err != nil {
+				parseErr = err
+				return false
+			}
+		}
+		statistics = append(statistics, PortStatistics{Index: port, BytesReceived: counters[0], BytesSent: counters[1], CrcErrors: counters[2]})
+		return true
+	})
+	return statistics, parseErr
 }
 
 // joinCounter combines the upper and lower 32 bits of a counter

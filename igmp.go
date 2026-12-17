@@ -29,6 +29,7 @@ type igmpPageState struct {
 	Settings    IgmpSettings
 	Hash        string
 	RouterPorts map[string]string // router port name -> form value
+	Classic     bool              // the GS105PE's older web UI, with a plain form on igmp.cgi
 }
 
 type IgmpSettingsCommand struct {
@@ -36,7 +37,7 @@ type IgmpSettingsCommand struct {
 }
 
 func (cmd *IgmpSettingsCommand) Run(args *GlobalOptions) error {
-	err := ensureModelIsGs30xEP(args, cmd.Address)
+	err := ensureModelIsGs30xEPOrGs105pe(args, cmd.Address)
 	if err != nil {
 		return err
 	}
@@ -60,7 +61,7 @@ type IgmpSetCommand struct {
 }
 
 func (cmd *IgmpSetCommand) Run(args *GlobalOptions) error {
-	err := ensureModelIsGs30xEP(args, cmd.Address)
+	err := ensureModelIsGs30xEPOrGs105pe(args, cmd.Address)
 	if err != nil {
 		return err
 	}
@@ -79,16 +80,13 @@ func (cmd *IgmpSetCommand) Run(args *GlobalOptions) error {
 		return nil
 	}
 
-	response, err := postPage(args, cmd.Address, fmt.Sprintf("http://%s/multicast.cgi", cmd.Address), igmpForm(state, target))
+	if state.Classic {
+		err = postGs308eForm(args, cmd.Address, "igmp.cgi", classicIgmpForm(state, target))
+	} else {
+		err = postIgmpForm(args, cmd.Address, igmpForm(state, target))
+	}
 	if err != nil {
 		return err
-	}
-	switch strings.TrimSpace(response) {
-	case "SUCCESS":
-	case "CHECK HASH FAILED":
-		return errors.New("the switch refused the change because the session expired; please, (re-)login first")
-	default:
-		return fmt.Errorf("the switch refused the change: %s", strings.TrimSpace(response))
 	}
 
 	after, err := requestIgmpPageState(args, cmd.Address)
@@ -101,6 +99,20 @@ func (cmd *IgmpSetCommand) Run(args *GlobalOptions) error {
 	result.Header, result.Content = igmpSettingsTable(after.Settings)
 	result.print(args.OutputFormat)
 	return nil
+}
+
+func postIgmpForm(args *GlobalOptions, host string, form string) error {
+	response, err := postPage(args, host, fmt.Sprintf("http://%s/multicast.cgi", host), form)
+	if err != nil {
+		return err
+	}
+	switch strings.TrimSpace(response) {
+	case "SUCCESS":
+		return nil
+	case "CHECK HASH FAILED":
+		return errors.New("the switch refused the change because the session expired; please, (re-)login first")
+	}
+	return fmt.Errorf("the switch refused the change: %s", strings.TrimSpace(response))
 }
 
 // plan merges the requested values over the current settings and describes what changes
@@ -141,6 +153,13 @@ func (cmd *IgmpSetCommand) plan(state igmpPageState) (IgmpSettings, []string, er
 			return target, nil, errors.New("the VLAN can only be set while IGMP snooping is on")
 		}
 		target.VlanID = strconv.Itoa(cmd.Vlan)
+	}
+	// the older web UI has no router port while snooping is off: it shows and sends none
+	if state.Classic && !target.Snooping {
+		if target.RouterPort != "none" && cmd.RouterPort != "" {
+			return target, nil, errors.New("the router port can only be set while IGMP snooping is on")
+		}
+		target.RouterPort = "none"
 	}
 
 	var actions []string
@@ -184,6 +203,23 @@ func igmpForm(state igmpPageState, target IgmpSettings) string {
 	return encodeForm(fields)
 }
 
+// classicIgmpForm builds what the GS105PE's form sends: fields in page order, without the disabled ones (the VLAN
+// and router port while snooping is off, the VLAN when the switch doesn't offer one)
+func classicIgmpForm(state igmpPageState, target IgmpSettings) []formField {
+	fields := []formField{{"status", boolFormValue(target.Snooping)}}
+	if target.Snooping && target.VlanID != "" {
+		fields = append(fields, formField{"VLAN_ID_ENABLED", target.VlanID})
+	}
+	fields = append(fields,
+		formField{"IP_HEADER", boolFormValue(target.ValidateIgmpv3Header)},
+		formField{"BLOCK_UN_MUL_ADDR", boolFormValue(target.BlockUnknownMulticast)},
+	)
+	if target.Snooping {
+		fields = append(fields, formField{"ROUTER_PORT", state.RouterPorts[target.RouterPort]})
+	}
+	return append(fields, formField{"hash", state.Hash})
+}
+
 func boolFormValue(value bool) string {
 	if value {
 		return "1"
@@ -192,11 +228,66 @@ func boolFormValue(value bool) string {
 }
 
 func requestIgmpPageState(args *GlobalOptions, host string) (igmpPageState, error) {
+	if args.model == GS105PE {
+		page, err := requestLoggedInPage(args, host, "igmp.cgi")
+		if err != nil {
+			return igmpPageState{}, err
+		}
+		return findClassicIgmpPageStateInHtml(strings.NewReader(page))
+	}
 	page, err := requestLoggedInPage(args, host, "multicast.cgi")
 	if err != nil {
 		return igmpPageState{}, err
 	}
 	return findIgmpPageStateInHtml(strings.NewReader(page))
+}
+
+// findClassicIgmpPageStateInHtml reads the GS105PE's igmp.cgi: radio buttons, a VLAN field and a router port list
+func findClassicIgmpPageStateInHtml(reader io.Reader) (igmpPageState, error) {
+	state := igmpPageState{RouterPorts: map[string]string{}, Classic: true}
+	doc, err := goquery.NewDocumentFromReader(reader)
+	if err != nil {
+		return state, err
+	}
+	checked := func(name string) (bool, error) {
+		value, exists := doc.Find(fmt.Sprintf("input[name='%s'][checked]", name)).Attr("value")
+		if !exists {
+			return false, fmt.Errorf("IGMP setting '%s' not found in igmp.cgi. A checked radio button is expected", name)
+		}
+		return value == "1", nil
+	}
+	settings := &state.Settings
+	if settings.Snooping, err = checked("status"); err != nil {
+		return state, err
+	}
+	if settings.ValidateIgmpv3Header, err = checked("IP_HEADER"); err != nil {
+		return state, err
+	}
+	if settings.BlockUnknownMulticast, err = checked("BLOCK_UN_MUL_ADDR"); err != nil {
+		return state, err
+	}
+	// like the web UI, offer the VLAN only when the page shows its range
+	if doc.Find("#inputVLANID").Length() > 0 {
+		settings.VlanID = doc.Find("input[name='VLAN_ID_ENABLED']").AttrOr("value", "")
+	}
+	state.Hash = doc.Find("input#hash").AttrOr("value", "")
+	if state.Hash == "" {
+		return state, errors.New("could not find hash")
+	}
+
+	options := doc.Find("select[name='ROUTER_PORT'] option")
+	options.Each(func(_ int, option *goquery.Selection) {
+		state.RouterPorts[routerPortName(option.Text())] = option.AttrOr("value", "")
+	})
+	selected := options.Filter("[selected]")
+	if selected.Length() == 0 {
+		selected = options.First()
+	}
+	settings.RouterPort = routerPortName(selected.Text())
+	if _, known := state.RouterPorts[settings.RouterPort]; !known {
+		return state, errors.New("static router port not found in igmp.cgi")
+	}
+	return state, nil
 }
 
 // findIgmpPageStateInHtml reads the GS30xEP's multicast.cgi
@@ -234,10 +325,10 @@ func findIgmpPageStateInHtml(reader io.Reader) (igmpPageState, error) {
 	return state, nil
 }
 
-// routerPortName turns the web UI's names into ntgrrc's: "-" is "none", "any" and port numbers stay
+// routerPortName turns the web UI's names into ntgrrc's: "-" or nothing is "none", "any" and port numbers stay
 func routerPortName(text string) string {
 	name := strings.ToLower(strings.TrimSpace(text))
-	if name == "-" {
+	if name == "-" || name == "" {
 		return "none"
 	}
 	return name
@@ -248,12 +339,18 @@ func routerPortNames(routerPorts map[string]string) string {
 	for name := range routerPorts {
 		names = append(names, name)
 	}
-	// the form values follow the web UI's order: none, 1..n, any
-	sort.Slice(names, func(i, j int) bool {
-		x, _ := strconv.Atoi(routerPorts[names[i]])
-		y, _ := strconv.Atoi(routerPorts[names[j]])
-		return x < y
-	})
+	// the web UI's order: none, 1..n, any (form value 9 on the GS30xEP, "any" on the GS105PE)
+	order := func(name string) int {
+		switch name {
+		case "none":
+			return -1
+		case "any":
+			return 1 << 30
+		}
+		number, _ := strconv.Atoi(name)
+		return number
+	}
+	sort.Slice(names, func(i, j int) bool { return order(names[i]) < order(names[j]) })
 	return strings.Join(names, ", ")
 }
 

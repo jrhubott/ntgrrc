@@ -1,0 +1,39 @@
+<!DOCTYPE HTML>
+<html>
+<head>
+<title>Device Reboot</title>
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+<meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1">
+<link rel="stylesheet" type="text/css" href="/style.css?a1.6.0.4">
+<script src="/frame.js?a1.6.0.4" type="text/javascript"></script>
+<script src="/function.js?a1.6.0.4" type="text/javascript"></script>
+</head>
+<body>
+<form method="post" action="/device_reboot.cgi">
+<table class="detailsAreaContainer">
+<tr>
+<td><table class="tableStyle">
+<tr>
+<script>tbhdr('Device Reboot','deviceReboot')</script>
+</tr><tr><td class="topTitleBottomBar" colspan='2'></td></tr>
+<tr><td class="paddingTableBody" colspan='2'><table class="tableStyle" style="width:728px;">
+ <tr>
+	<td colspan='2'>Check box and click Apply button to reboot switch.
+	<input type="checkbox" name="CBox" id="CBox" alue="0" style="margin-left:25px;" onclick="buttonsChange();">
+	</td>
+ </tr>
+<input type=hidden name='hash' id='hash' value="1234">
+</table>
+</td>
+</tr>
+</table>
+</td></tr>
+</table>
+</form>
+<script>
+var str = CreateButtons('button','Cancel','javascript:void(0)','btn_Cancel','off');
+str += CreateButtons('button','Apply','javascript:void(0)','btn_Apply','off');
+PaintButtons(str);
+</script>
+</body>
+</html>

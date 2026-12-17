@@ -53,12 +53,19 @@ func debugReportLoginPages(model NetgearModel, host string) []string {
 
 // debugReportPages lists the pages fetched with a session, for the model or, when it is unknown, for all models
 func debugReportPages(model NetgearModel, host string) []string {
-	if model == GS308E {
-		return hostUrls(host, []string{
-			"/switch_info.htm", "/status.htm", "/rateLimit.htm",
-			"/portBsdBsc.htm", "/portBsdAdv.htm", "/8021qBasic.htm",
-			"/8021qCf.htm", "/8021qMembe.htm", "/portPVID.htm",
-		})
+	if isClassicPlusUI(model) {
+		var pages []string
+		for _, page := range []string{
+			"switch_info.htm", "status.htm", "rateLimit.htm",
+			"portBsdBsc.htm", "portBsdAdv.htm", "8021qBasic.htm",
+			"8021qCf.htm", "8021qMembe.htm", "portPVID.htm",
+		} {
+			pages = append(pages, "/"+classicPlusPage(model, page))
+		}
+		if model == GS105PE {
+			pages = append(pages, "/portStatistics.cgi", "/igmp.cgi")
+		}
+		return hostUrls(host, pages)
 	}
 	var pages []string
 	if !isModel30x(model) {

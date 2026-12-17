@@ -34,29 +34,44 @@ type SystemInfoCommand struct {
 }
 
 func (cmd *SystemInfoCommand) Run(args *GlobalOptions) error {
-	err := ensureModelIsGs30xEP(args, cmd.Address)
+	model, _, err := readTokenAndModel2GlobalOptions(args, cmd.Address)
 	if err != nil {
 		return err
 	}
-	dashboard, err := requestLoggedInPage(args, cmd.Address, "dashboard.cgi")
-	if err != nil {
-		return err
+	if !isModel30x(model) {
+		return fmt.Errorf("this command is not supported on the %s yet", model)
 	}
-	info, err := findSystemInfoInHtml(strings.NewReader(dashboard))
-	if err != nil {
-		return err
-	}
-	ipPage, err := requestLoggedInPage(args, cmd.Address, "ip_dhcp.cgi")
-	if err != nil {
-		return err
-	}
-	err = findIpSettingsInHtml(strings.NewReader(ipPage), &info)
+	info, err := requestSystemInfo(args, cmd.Address)
 	if err != nil {
 		return err
 	}
 	header, content := systemInfoTable(info)
 	printTable(args.OutputFormat, "system_info", header, content)
 	return nil
+}
+
+func requestSystemInfo(args *GlobalOptions, host string) (SystemInfo, error) {
+	if isClassicPlusUI(args.model) {
+		page, err := requestGs308ePage(args, host, "switch_info.htm")
+		if err != nil {
+			return SystemInfo{}, err
+		}
+		return findSwitchInfoInHtml(strings.NewReader(page))
+	}
+	dashboard, err := requestLoggedInPage(args, host, "dashboard.cgi")
+	if err != nil {
+		return SystemInfo{}, err
+	}
+	info, err := findSystemInfoInHtml(strings.NewReader(dashboard))
+	if err != nil {
+		return info, err
+	}
+	ipPage, err := requestLoggedInPage(args, host, "ip_dhcp.cgi")
+	if err != nil {
+		return info, err
+	}
+	err = findIpSettingsInHtml(strings.NewReader(ipPage), &info)
+	return info, err
 }
 
 // findSystemInfoInHtml reads the system information block of the GS30xEP's dashboard.cgi
@@ -109,6 +124,52 @@ func findIpSettingsInHtml(reader io.Reader, info *SystemInfo) error {
 	return nil
 }
 
+// findSwitchInfoInHtml reads the switch information page of the GS308E (switch_info.htm) and the GS105PE
+// (switch_info.cgi): a form with table rows of a title and a value, given as text or as an input's value
+func findSwitchInfoInHtml(reader io.Reader) (SystemInfo, error) {
+	var info SystemInfo
+	doc, err := goquery.NewDocumentFromReader(reader)
+	if err != nil {
+		return info, err
+	}
+	rows := doc.Find("form tr")
+	if rows.Length() == 0 {
+		return info, errors.New("switch information not found. A form with a table is expected")
+	}
+	rows.Each(func(_ int, row *goquery.Selection) {
+		cells := row.Find("td")
+		value := strings.TrimSpace(cells.Eq(1).Text())
+		if input := cells.Eq(1).Find("input"); input.Length() > 0 {
+			value = input.AttrOr("value", "")
+		}
+		switch strings.TrimSpace(cells.Eq(0).Text()) {
+		case "Product Name":
+			info.Model = value
+		case "Switch Name":
+			info.Name = value
+		case "Serial Number":
+			info.Serial = value
+		case "MAC Address":
+			info.Mac = value
+		case "Firmware Version":
+			info.Firmware = value
+		case "IP Address":
+			info.Ip = value
+		case "Subnet Mask":
+			info.Netmask = value
+		case "Gateway Address":
+			info.Gateway = value
+		}
+	})
+	// the GS308E keeps the DHCP mode in a hidden input, the GS105PE only as the selected option
+	dhcpMode := doc.Find("input#dhcp_mode").AttrOr("value", doc.Find("select#dhcpMode option[selected]").AttrOr("value", ""))
+	info.Dhcp = dhcpMode == "1"
+	if info.Model == "" || info.Firmware == "" {
+		return info, errors.New("model or firmware version not found on the switch information page")
+	}
+	return info, nil
+}
+
 func systemInfoTable(info SystemInfo) ([]string, [][]string) {
 	header := []string{"Name", "Model", "Firmware", "MAC Address", "Serial Number", "DHCP", "IP Address", "Subnet Mask", "Gateway"}
 	row := []string{info.Name, info.Model, info.Firmware, info.Mac, info.Serial, onOff(info.Dhcp), info.Ip, info.Netmask, info.Gateway}
@@ -121,11 +182,15 @@ type SystemBackupCommand struct {
 }
 
 func (cmd *SystemBackupCommand) Run(args *GlobalOptions) error {
-	err := ensureModelIsGs30xEP(args, cmd.Address)
+	err := ensureModelIsGs30xEPOrGs105pe(args, cmd.Address)
 	if err != nil {
 		return err
 	}
-	config, err := requestPage(args, cmd.Address, fmt.Sprintf("http://%s/confFile.cgi?cmd=backup_conf", cmd.Address))
+	page := "confFile.cgi"
+	if args.model == GS105PE {
+		page = "backup_conf.cgi"
+	}
+	config, err := requestPage(args, cmd.Address, fmt.Sprintf("http://%s/%s?cmd=backup_conf", cmd.Address, page))
 	if err != nil {
 		return err
 	}
@@ -164,24 +229,35 @@ func (cmd *SystemRebootCommand) Run(args *GlobalOptions) error {
 	if !cmd.Yes {
 		return errors.New("rebooting takes everything connected through the switch offline for about a minute; add --yes to reboot")
 	}
-	err := ensureModelIsGs30xEP(args, cmd.Address)
+	err := ensureModelIsGs30xEPOrGs105pe(args, cmd.Address)
 	if err != nil {
 		return err
 	}
-	page, err := requestLoggedInPage(args, cmd.Address, "rebootSwitch.cgi")
+	// the GS30xEP has a reboot page and posts the hash; the GS105PE posts its reboot page's form with the
+	// confirmation checkbox ticked
+	page, form := "rebootSwitch.cgi", "hash="
+	if args.model == GS105PE {
+		page, form = "device_reboot.cgi", "CBox=on&hash="
+	}
+	rebootPage, err := requestLoggedInPage(args, cmd.Address, page)
 	if err != nil {
 		return err
 	}
-	hash, err := findHashInHtml(args.model, strings.NewReader(page))
+	hash, err := findHashInHtml(args.model, strings.NewReader(rebootPage))
 	if err != nil {
 		return err
 	}
-	response, err := postPage(args, cmd.Address, fmt.Sprintf("http://%s/device_reboot.cgi", cmd.Address), "hash="+hash)
+	response, err := postPage(args, cmd.Address, fmt.Sprintf("http://%s/device_reboot.cgi", cmd.Address), form+hash)
 	if err != nil && !isDroppedConnection(err) {
 		return fmt.Errorf("reboot failed: %w", err)
 	}
 	if strings.TrimSpace(response) == "CHECK HASH FAILED" {
 		return errors.New("the switch refused the reboot because the session expired; please, (re-)login first")
+	}
+	if args.model == GS105PE && response != "" {
+		if err = checkGs308eWriteResponse(response); err != nil {
+			return err
+		}
 	}
 	if !args.Quiet {
 		fmt.Fprintf(os.Stderr, "%s is rebooting; log in again once it's back\n", cmd.Address)

@@ -12,7 +12,7 @@ import (
 type PortCommand struct {
 	PortSettingsCommand   PortSettingsCommand   `cmd:"" name:"settings" help:"show switch port settings" default:"1"`
 	PortSetCommand        PortSetCommand        `cmd:"" name:"set" help:"set properties for a port number"`
-	PortStatisticsCommand PortStatisticsCommand `cmd:"" name:"statistics" help:"show bytes received and sent and CRC errors per port (GS305EP(P), GS308EP(P))"`
+	PortStatisticsCommand PortStatisticsCommand `cmd:"" name:"statistics" help:"show bytes received and sent and CRC errors per port (GS305EP(P), GS308EP(P), GS105PE)"`
 }
 
 type PortSettingsCommand struct {
@@ -25,7 +25,7 @@ func (port *PortSettingsCommand) Run(args *GlobalOptions) error {
 		return err
 	}
 	var settings []PortSetting
-	if model == GS308E {
+	if isClassicPlusUI(model) {
 		var pages gs308ePortPages
 		pages, err = requestGs308ePortSettings(args, port.Address)
 		settings = pages.Settings

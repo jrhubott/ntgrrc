@@ -132,12 +132,12 @@ func (portSet *PortSetCommand) runPortSetGs308e(args *GlobalOptions) error {
 	if err != nil {
 		return err
 	}
-	plans, err := planPortSet(GS308E, request, pages.Settings)
+	plans, err := planPortSet(args.model, request, pages.Settings)
 	if err != nil {
 		return err
 	}
 	if len(plans) == 0 || request.DryRun {
-		portSetResult(GS308E, request, plans, pages.Settings).print(args.OutputFormat)
+		portSetResult(args.model, request, plans, pages.Settings).print(args.OutputFormat)
 		return nil
 	}
 
@@ -175,13 +175,13 @@ func (portSet *PortSetCommand) runPortSetGs308e(args *GlobalOptions) error {
 		return err
 	}
 	for _, plan := range plans {
-		got := displayPortSetting(GS308E, after.Settings[plan.Port-1])
+		got := displayPortSetting(args.model, after.Settings[plan.Port-1])
 		want := plan.Target
 		if got.Speed != want.Speed || got.FlowControl != want.FlowControl ||
 			got.IngressRateLimit != want.IngressRateLimit || got.EgressRateLimit != want.EgressRateLimit {
 			return fmt.Errorf("the switch accepted the change, but port %d doesn't show it; check the switch", plan.Port)
 		}
 	}
-	portSetResult(GS308E, request, plans, after.Settings).print(args.OutputFormat)
+	portSetResult(args.model, request, plans, after.Settings).print(args.OutputFormat)
 	return nil
 }

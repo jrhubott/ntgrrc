@@ -41,6 +41,29 @@ func TestFindSystemInfoInHtml(t *testing.T) {
 	}
 }
 
+func TestFindGs308eSystemInfoInHtml(t *testing.T) {
+	info, err := findSwitchInfoInHtml(strings.NewReader(loadTestFile("GS308E", "switch_info.htm.html")))
+
+	then.AssertThat(t, err, is.Nil())
+	then.AssertThat(t, info, is.EqualTo(SystemInfo{
+		Name:     "switch-playroom",
+		Model:    "GS308E",
+		Firmware: "V1.00.10EN",
+		Mac:      "00:11:22:33:44:55",
+		Serial:   "4XX0000000001",
+		Dhcp:     true,
+		Ip:       "192.168.0.24",
+		Netmask:  "255.255.255.0",
+		Gateway:  "192.168.0.1",
+	}))
+}
+
+func TestFindGs308eSystemInfoInHtmlRejectsOtherPages(t *testing.T) {
+	_, err := findSwitchInfoInHtml(strings.NewReader(loadTestFile("GS308E", "status.htm.html")))
+
+	then.AssertThat(t, err, is.Not(is.Nil()))
+}
+
 func TestFindSystemInfoInHtmlRejectsOtherPages(t *testing.T) {
 	_, err := findSystemInfoInHtml(strings.NewReader(loadTestFile("GS308EP", "vlan.cgi.html")))
 
@@ -127,11 +150,11 @@ func TestSystemRebootPostsHashAndForgetsSession(t *testing.T) {
 }
 
 func TestSystemCommandsRejectOtherModels(t *testing.T) {
-	for _, model := range []NetgearModel{GS308E, GS316EP} {
-		args := &GlobalOptions{model: model, token: "x"}
+	args := &GlobalOptions{model: GS316EP, token: "x"}
+	err := (&SystemInfoCommand{Address: "192.0.2.1"}).Run(args)
+	then.AssertThat(t, err, is.Not(is.Nil()))
 
-		err := (&SystemInfoCommand{Address: "192.0.2.1"}).Run(args)
-
-		then.AssertThat(t, err.Error(), is.StringContaining("not supported on the "+string(model)))
-	}
+	args = &GlobalOptions{model: GS308E, token: "x"}
+	err = (&SystemBackupCommand{Address: "192.0.2.1", File: filepath.Join(t.TempDir(), "x.cfg")}).Run(args)
+	then.AssertThat(t, err.Error(), is.StringContaining("not supported on the GS308E"))
 }

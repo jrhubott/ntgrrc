@@ -134,8 +134,13 @@ func requestGs308eMemberships(args *GlobalOptions, host string, vlans []int) (ma
 	return members, nil
 }
 
+// requestGs308ePage reads a page of the older "Plus" web UI, named as on the GS308E
 func requestGs308ePage(args *GlobalOptions, host string, page string) (string, error) {
-	body, err := requestPage(args, host, fmt.Sprintf("http://%s/%s", host, page))
+	model, _, err := readTokenAndModel2GlobalOptions(args, host)
+	if err != nil {
+		return "", err
+	}
+	body, err := requestPage(args, host, fmt.Sprintf("http://%s/%s", host, classicPlusPage(model, page)))
 	if err != nil {
 		return "", err
 	}
@@ -143,6 +148,20 @@ func requestGs308ePage(args *GlobalOptions, host string, page string) (string, e
 		return "", errors.New("no content. please, (re-)login first")
 	}
 	return body, nil
+}
+
+// classicPlusPage names a GS308E page for the model: the GS105PE serves the same pages as .cgi, two of them renamed
+func classicPlusPage(model NetgearModel, gs308ePage string) string {
+	if model != GS105PE {
+		return gs308ePage
+	}
+	switch gs308ePage {
+	case "portBsdBsc.htm":
+		return "portBasedBasic.cgi"
+	case "portBsdAdv.htm":
+		return "portBasedAdvanced.cgi"
+	}
+	return strings.TrimSuffix(gs308ePage, ".htm") + ".cgi"
 }
 
 func findGs308eVlanListInHtml(reader io.Reader) (gs308eVlanList, error) {

@@ -17,20 +17,23 @@ are very welcome**.
 
 A green tick means it was successfully tested. 
 
-| Firmware   | GS305EP(P) | GS308EP  | GS308EPP | GS316EP(P) | GS308E |
-|------------|------------|----------|----------|------------|--------|
-| V1.0.0.8   | ✅          | (likely) | ✅        | -          | -      |
-| v1.0.0.10  | ✅          | (likely) | ✅        | -          | -      |
-| V1.0.1.1   | (likely)   | ✅        | (likely) | -          | -      |
-| V1.0.1.4   | ✅          | -        | -        | -          | -      |
-| V1.0.3.4   | -          | -        | -        | ✅          | -      |
-| V1.0.3.7   | -          | -        | -        | ✅          | -      |
-| V1.0.4.4   | -          | -        | -        | ✅          | -      |
-| V2.0.0.5   | -          | ✅        | -        | -          | -      |
-| V2.0.0.11  | -          | -        | ✅        | -          | -      |
-| V1.00.10EN | -          | -        | -        | -          | ✅      |
+| Firmware   | GS305EP(P) | GS308EP  | GS308EPP | GS316EP(P) | GS308E | GS105PE |
+|------------|------------|----------|----------|------------|--------|---------|
+| V1.0.0.8   | ✅          | (likely) | ✅        | -          | -      | -       |
+| v1.0.0.10  | ✅          | (likely) | ✅        | -          | -      | -       |
+| V1.0.1.1   | (likely)   | ✅        | (likely) | -          | -      | -       |
+| V1.0.1.4   | ✅          | -        | -        | -          | -      | -       |
+| V1.0.3.4   | -          | -        | -        | ✅          | -      | -       |
+| V1.0.3.7   | -          | -        | -        | ✅          | -      | -       |
+| V1.0.4.4   | -          | -        | -        | ✅          | -      | -       |
+| V2.0.0.5   | -          | ✅        | -        | -          | -      | -       |
+| V2.0.0.11  | -          | -        | ✅        | -          | -      | -       |
+| V1.00.10EN | -          | -        | -        | -          | ✅      | -       |
+| V1.6.0.4   | -          | -        | -        | -          | -      | ✅       |
 
 The GS308E is a "Plus" switch without PoE; ntgrrc supports its port and VLAN commands.
+The GS105PE is a "Plus" switch that is itself powered by PoE and has no PoE ports. It has the same older web UI as
+the GS308E, so ntgrrc supports the same port and VLAN commands on it, and more (see below).
 
 Legend: \
 ✅ = successfully tested \
@@ -40,34 +43,38 @@ Legend: \
 
 What ntgrrc can do on each switch family:
 
-| Command                          | GS305EP(P), GS308EP(P) | GS316EP(P) | GS308E |
-|----------------------------------|------------------------|------------|--------|
-| ```login```                      | ✅                      | ✅          | ✅      |
-| ```logout```                     | ✅                      | ✅ ⁵        | ✅ ⁵    |
-| ```port settings```              | ✅                      | ✅          | ✅      |
-| ```port set``` (name)            | ✅                      | ✅          | ❌ ¹    |
-| ```port set``` (speed, rate limits, flow control) | ✅     | ✅          | ✅      |
-| ```poe status```, ```poe settings``` | ✅                  | ✅          | ❌ ²    |
-| ```poe set```, ```poe cycle```   | ✅                      | ✅          | ❌ ²    |
-| ```vlan settings```              | ✅ ³                    | -          | ✅ ³    |
-| ```vlan set```, ```vlan delete```, ```vlan pvid``` | ✅ ⁴  | -          | ✅ ⁴    |
-| ```vlan mode```                  | ✅                      | -          | -      |
-| ```port statistics```            | ✅                      | -          | -      |
-| ```igmp settings```, ```igmp set``` | ✅                   | -          | -      |
-| ```system info```, ```system backup``` | ✅                | -          | -      |
-| ```system reboot```              | ✅                      | -          | -      |
-| ```debug-report```               | ✅                      | ✅          | ✅      |
+| Command                          | GS305EP(P), GS308EP(P) | GS316EP(P) | GS308E | GS105PE |
+|----------------------------------|------------------------|------------|--------|---------|
+| ```login```                      | ✅                      | ✅          | ✅      | ✅       |
+| ```logout```                     | ✅                      | ✅ ⁵        | ✅ ⁵    | ✅       |
+| ```port settings```              | ✅                      | ✅          | ✅      | ✅       |
+| ```port set``` (name)            | ✅                      | ✅          | ❌ ¹    | ❌ ¹     |
+| ```port set``` (speed, rate limits, flow control) | ✅     | ✅          | ✅      | ✅ ⁶     |
+| ```poe status```, ```poe settings``` | ✅                  | ✅          | ❌ ²    | ❌ ²     |
+| ```poe set```, ```poe cycle```   | ✅                      | ✅          | ❌ ²    | ❌ ²     |
+| ```vlan settings```              | ✅ ³                    | -          | ✅ ³    | ✅ ³     |
+| ```vlan set```, ```vlan delete```, ```vlan pvid``` | ✅ ⁴  | -          | ✅ ⁴    | ✅ ⁴ ⁶   |
+| ```vlan mode```                  | ✅                      | -          | -      | -       |
+| ```port statistics```            | ✅                      | -          | -      | ✅       |
+| ```igmp settings```, ```igmp set``` | ✅                   | -          | -      | ✅ ⁶     |
+| ```system info```                | ✅                      | -          | ✅      | ✅       |
+| ```system backup```              | ✅                      | -          | -      | ✅       |
+| ```system reboot```              | ✅                      | -          | -      | ✅ ⁶     |
+| ```debug-report```               | ✅                      | ✅          | ✅      | ✅       |
 
 ✅ = supported, `-` = not supported by ntgrrc yet, ❌ = the switch doesn't have it
 
-1. The GS308E has no port names (and no VLAN names).
-2. The GS308E has no PoE.
+1. The GS308E and GS105PE have no port names (and no VLAN names).
+2. The GS308E and GS105PE have no PoE ports.
 3. Lists VLANs in Advanced 802.1Q mode, and shows that VLANs are off when they are disabled. In the other modes
    (port based, Basic 802.1Q) it shows only the mode.
 4. Only in Advanced 802.1Q mode.
 5. Removes ntgrrc's token; the switch ends the session when it times out.
+6. Built from the GS105PE's pages, which match the GS308E's, and tested against a simulated switch; not yet changed on
+   a real GS105PE (```igmp settings``` was read from one).
 
-The switches' web pages offer more than ntgrrc covers. On the GS30xEP and GS308E, ntgrrc does not (yet) support,
+The switches' web pages offer more than ntgrrc covers. On the GS30xEP, GS308E and GS105PE, ntgrrc does not (yet)
+support,
 among others:
 changing the switch name and IP/DHCP settings, QoS, broadcast filtering, port mirroring, loop detection, cable tester,
 link aggregation (GS30xEP), LEDs and power saving (GS30xEP), firmware upgrades, restoring a configuration backup,
@@ -177,7 +184,7 @@ ntgrrc logout --address gs305ep
 ```
 
 On the GS305EP(P) and GS308EP(P), ```logout``` ends the session on the switch, like the web page's "Log out" button,
-and removes the token file. ntgrrc doesn't know yet how the GS316EP(P) and GS308E log out: there it removes only the
+and removes the token file; so does the GS105PE. ntgrrc doesn't know yet how the GS316EP(P) and GS308E log out: there it removes only the
 token file (and says so), and the switch ends the session when it times out. Without a stored session, ```logout```
 does nothing.
 
@@ -303,7 +310,7 @@ VLAN mode: Advanced 802.1Q
 | 8       | Starlink  | 30   | 30    |
 ```
 
-On switches in Advanced 802.1Q VLAN mode (GS305EP(P), GS308EP(P), GS308E), VLANs can be changed:
+On switches in Advanced 802.1Q VLAN mode (GS305EP(P), GS308EP(P), GS308E, GS105PE), VLANs can be changed:
 
 * ```vlan set --vlan-id N [--name NAME] [--tagged PORTS] [--untagged PORTS] [--exclude PORTS]``` creates the VLAN,
   or changes its name and membership. Only the listed ports change; the others keep their membership
@@ -322,13 +329,13 @@ PVID, delete such a VLAN, set a PVID the port isn't a member of, or leave a VLAN
 Change the PVID first in those cases. Be careful with the port that connects you to the switch:
 moving it to another VLAN can cut off access to the switch.
 
-The GS308E has no VLAN or port names, so ```--name``` is refused there. On the GS308E, VLANs are shown and changed
-only in Advanced 802.1Q mode (in other modes ```vlan settings``` shows just the mode), and ```vlan mode``` is not
-supported yet: switch the mode in the switch's web UI.
+The GS308E and GS105PE have no VLAN or port names, so ```--name``` is refused there. On these two, VLANs are shown
+and changed only in Advanced 802.1Q mode (in other modes ```vlan settings``` shows just the mode), and ```vlan mode```
+is not supported yet: switch the mode in the switch's web UI.
 
 ### system information, backup and reboot
 
-These commands support the GS305EP(P) and GS308EP(P).
+These commands support the GS305EP(P), GS308EP(P) and GS105PE; ```system info``` also supports the GS308E.
 
 ```ntgrrc system info --address gs305ep``` shows the switch's name, model, firmware, MAC address, serial number and
 IP settings:
@@ -351,7 +358,7 @@ log in again afterwards.
 ### port statistics
 
 ```ntgrrc port statistics --address gs308ep``` shows each port's byte counters and CRC errors (GS305EP(P),
-GS308EP(P)). CRC errors usually point to a bad cable or connector.
+GS308EP(P), GS105PE). CRC errors usually point to a bad cable or connector.
 
 ```markdown
 | Port ID | Bytes Received | Bytes Sent    | CRC Error Packets |
@@ -365,7 +372,8 @@ The counters keep counting until they're cleared in the switch's web UI.
 ### IGMP snooping
 
 IGMP snooping sends multicast traffic (e.g. video streams) only to the ports that asked for it, instead of to every
-port. These commands support the GS305EP(P) and GS308EP(P).
+port. These commands support the GS305EP(P), GS308EP(P) and GS105PE. On the GS105PE the static router port can
+only be set while snooping is on, as in its web UI.
 
 ```ntgrrc igmp settings --address gs308ep```
 
@@ -416,9 +424,10 @@ ntgrrc is able to set various parameters on switch port(s). Only ports whose set
 ones are changed, and the output starts with what changed (see [output formats](#output-formats)).
 ```--dry-run``` shows what would change without changing the switch.
 
-The GS308E supports speed, flow control and rate limits, but has no port names, so ```--name``` is refused there.
-It applies speed and flow control changes in the background, so ```port set``` waits a few seconds for each port.
-Its port status reads ```Up```/```Down```. The GS308E has no PoE, so the ```poe``` commands don't apply to it.
+The GS308E and GS105PE support speed, flow control and rate limits, but have no port names, so ```--name``` is
+refused there. They apply speed and flow control changes in the background, so ```port set``` waits a few seconds
+for each port. Their port status reads ```Up```/```Down```. They have no PoE ports, so the ```poe``` commands don't
+apply to them.
 
 #### Port Name
 

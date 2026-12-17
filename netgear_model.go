@@ -13,6 +13,7 @@ type NetgearModel string
 const (
 	GS30xEPx NetgearModel = "GS30xEPx"
 	GS308E   NetgearModel = "GS308E"
+	GS105PE  NetgearModel = "GS105PE"
 	GS305EP  NetgearModel = "GS305EP"
 	GS305EPP NetgearModel = "GS305EPP"
 	GS308EP  NetgearModel = "GS308EP"
@@ -22,7 +23,18 @@ const (
 )
 
 func isModel30x(nm NetgearModel) bool {
-	return nm == GS305EP || nm == GS305EPP || nm == GS308EP || nm == GS308EPP || nm == GS30xEPx || nm == GS308E
+	return nm == GS305EP || nm == GS305EPP || nm == GS308EP || nm == GS308EPP || nm == GS30xEPx || nm == GS308E || nm == GS105PE
+}
+
+// isClassicPlusUI is true for the 30x-family models with the older "Plus" web UI (frames, one page per setting):
+// the GS308E (.htm pages) and the GS105PE (.cgi pages)
+func isClassicPlusUI(nm NetgearModel) bool {
+	return nm == GS308E || nm == GS105PE
+}
+
+// isGs30xEP is true for the GS305EP(P) and GS308EP(P) with the newer web UI
+func isGs30xEP(nm NetgearModel) bool {
+	return isModel30x(nm) && !isClassicPlusUI(nm)
 }
 
 func isModel316(nm NetgearModel) bool {
@@ -31,6 +43,15 @@ func isModel316(nm NetgearModel) bool {
 
 func isSupportedModel(modelName string) bool {
 	return isModel30x(NetgearModel(modelName)) || isModel316(NetgearModel(modelName))
+}
+
+// detectModelFromLoginPage refines the model from the login page's title: the GS105PE's root page is the same
+// "Redirect to Login" page as the GS30xEP models'
+func detectModelFromLoginPage(model NetgearModel, loginPage string) NetgearModel {
+	if model == GS30xEPx && strings.Contains(loginPage, "<title>NETGEAR GS105PE</title>") {
+		return GS105PE
+	}
+	return model
 }
 
 func detectNetgearModel(args *GlobalOptions, host string) (NetgearModel, error) {

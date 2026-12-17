@@ -73,7 +73,7 @@ func (vlan *VlanSettingsCommand) Run(args *GlobalOptions) error {
 	if err != nil {
 		return err
 	}
-	if args.model == GS308E {
+	if isClassicPlusUI(args.model) {
 		state, err := requestGs308eVlanPageState(args, vlan.Address)
 		if err != nil {
 			return err

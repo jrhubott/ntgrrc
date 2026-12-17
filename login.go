@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/md5"
 	"errors"
 	"fmt"
@@ -258,12 +259,16 @@ func getSeedValueFromSwitch(args *GlobalOptions, host string) (string, error) {
 		fmt.Fprintln(os.Stderr, resp.Status)
 	}
 	defer resp.Body.Close()
-
-	seedValue, err := findSeedValueInLoginHtml(resp.Body)
+	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return "", err
 	}
-	return seedValue, nil
+
+	args.model = detectModelFromLoginPage(args.model, string(body))
+	if args.Verbose && args.model == GS105PE {
+		fmt.Fprintln(os.Stderr, "Detected model GS105PE from its login page")
+	}
+	return findSeedValueInLoginHtml(bytes.NewReader(body))
 }
 
 func findSeedValueInLoginHtml(reader io.Reader) (string, error) {

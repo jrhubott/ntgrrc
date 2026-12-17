@@ -29,7 +29,7 @@ func (logout *LogoutCommand) Run(args *GlobalOptions) error {
 	}
 
 	if isModel30x(model) && model != GS308E {
-		err = logoutGs30xEP(args, logout.Address)
+		err = logoutWithLogoutCgi(args, model, logout.Address)
 		if err != nil {
 			return err // keep the token, so logout can be tried again
 		}
@@ -39,10 +39,16 @@ func (logout *LogoutCommand) Run(args *GlobalOptions) error {
 	return removeToken(args, tokenFile)
 }
 
-// logoutGs30xEP sends what the web page's "Log out" button sends. The switch closes the connection without
-// answering, so a dropped connection means success.
-func logoutGs30xEP(args *GlobalOptions, host string) error {
-	_, err := postPage(args, host, fmt.Sprintf("http://%s/logout.cgi", host), "")
+// logoutWithLogoutCgi does what the web page's "Log out" button does: a POST on the GS30xEP, a link (GET) on the
+// GS105PE. The GS30xEP closes the connection without answering, so a dropped connection means success.
+func logoutWithLogoutCgi(args *GlobalOptions, model NetgearModel, host string) error {
+	url := fmt.Sprintf("http://%s/logout.cgi", host)
+	var err error
+	if model == GS105PE {
+		_, err = requestPage(args, host, url)
+	} else {
+		_, err = postPage(args, host, url, "")
+	}
 	if err != nil && !isDroppedConnection(err) {
 		return fmt.Errorf("logout failed: %w", err)
 	}

@@ -36,7 +36,7 @@ func (portSet *PortSetCommand) Run(args *GlobalOptions) error {
 	if err != nil {
 		return err
 	}
-	if model == GS308E {
+	if isClassicPlusUI(model) {
 		return portSet.runPortSetGs308e(args)
 	}
 	if isModel30x(model) {
@@ -88,8 +88,8 @@ func (portSet *PortSetCommand) canonical() (PortSetCommand, error) {
 
 // planPortSet works out which of the requested ports differ from the requested values; portSet must be canonical
 func planPortSet(model NetgearModel, portSet PortSetCommand, settings []PortSetting) ([]portPlan, error) {
-	if model == GS308E && portSet.Name != nil {
-		return nil, errors.New("the GS308E has no port names; leave out --name")
+	if isClassicPlusUI(model) && portSet.Name != nil {
+		return nil, fmt.Errorf("the %s has no port names; leave out --name", model)
 	}
 	var plans []portPlan
 	for _, port := range portSet.Ports {
@@ -123,7 +123,7 @@ func planPortSet(model NetgearModel, portSet PortSetCommand, settings []PortSett
 			plans = append(plans, plan)
 		}
 	}
-	if model == GS308E {
+	if isClassicPlusUI(model) {
 		return plans, checkNotAllPortsDisabled(settings, plans)
 	}
 	return plans, nil

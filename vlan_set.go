@@ -82,8 +82,8 @@ func (cmd *VlanSetCommand) Run(args *GlobalOptions) error {
 	if err != nil {
 		return err
 	}
-	if args.model == GS308E && cmd.Name != nil && *cmd.Name != "" {
-		return errors.New("the GS308E has no VLAN names; leave out --name")
+	if isClassicPlusUI(args.model) && cmd.Name != nil && *cmd.Name != "" {
+		return fmt.Errorf("the %s has no VLAN names; leave out --name", args.model)
 	}
 	change, err := planVlanSet(state.Config, cmd.VlanID, cmd.Name, cmd.Tagged, cmd.Untagged, cmd.Exclude)
 	if err != nil {
@@ -99,7 +99,7 @@ func (cmd *VlanSetCommand) Run(args *GlobalOptions) error {
 		return result.print(args.OutputFormat)
 	}
 
-	if args.model == GS308E {
+	if isClassicPlusUI(args.model) {
 		err = gs308eSetVlan(args, cmd.Address, state, cmd.VlanID, change)
 	} else {
 		err = setVlan(args, cmd.Address, state, cmd.VlanID, change)
@@ -170,7 +170,7 @@ func (cmd *VlanDeleteCommand) Run(args *GlobalOptions) error {
 		return result.print(args.OutputFormat)
 	}
 
-	if args.model == GS308E {
+	if isClassicPlusUI(args.model) {
 		err = gs308eDeleteVlan(args, cmd.Address, state, cmd.VlanID)
 	} else {
 		err = postVlanForm(args, cmd.Address, "8021qAdvanced.cgi", []formField{
@@ -208,7 +208,7 @@ func (cmd *VlanPvidCommand) Run(args *GlobalOptions) error {
 		return result.print(args.OutputFormat)
 	}
 
-	if args.model == GS308E {
+	if isClassicPlusUI(args.model) {
 		err = gs308eSetPvid(args, cmd.Address, state, ports, cmd.Pvid)
 	} else {
 		err = setPvid(args, cmd.Address, state, ports, cmd.Pvid)
@@ -251,8 +251,8 @@ func (cmd *VlanModeCommand) Run(args *GlobalOptions) error {
 	if err != nil {
 		return err
 	}
-	if args.model == GS308E {
-		return errors.New("changing the VLAN mode is not supported on the GS308E yet; use the switch's web UI")
+	if isClassicPlusUI(args.model) {
+		return fmt.Errorf("changing the VLAN mode is not supported on the %s yet; use the switch's web UI", args.model)
 	}
 	state, err := requestVlanModePage(args, cmd.Address)
 	if err != nil {
@@ -333,7 +333,7 @@ func requestVlanPage(args *GlobalOptions, host string) (vlanPageState, error) {
 	if err != nil {
 		return vlanPageState{}, err
 	}
-	if args.model == GS308E {
+	if isClassicPlusUI(args.model) {
 		return requestGs308eVlanPageState(args, host)
 	}
 	page, err := requestPage(args, host, fmt.Sprintf("http://%s/vlan.cgi", host))
