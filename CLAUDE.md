@@ -27,6 +27,7 @@ There is no linter config or Makefile. Everything is one flat `package main` at 
 - **Parsing**: switch HTML is parsed with `goquery`. Parsing functions (`find*InHtml`) take a model and an `io.Reader` and are kept separate from the HTTP calls so they can be tested offline.
 - **Write operations** (`poe_set_port.go`, `port_set.go`, `poe_cycle.go`) first fetch the current config page, pull out a CSRF-style `hash` value (`findHashInHtml`), merge the user's changes over current values, then POST. Human-readable option values map to switch form values in `*_value_mappings.go`.
 - **Output**: commands build a header plus rows and print via `printMarkdownTable` or JSON, chosen by `--output-format` (`formatter*.go`).
+- **Firmware list** (`firmware_check.go`): `knownFirmware` holds the newest firmware per model, kept by hand from Netgear's KB articles (no API); update it and `knownFirmwareAsOf` before a release.
 - **`debug-report`** (`debug_report.go`) dumps raw responses from known endpoints. Users run it to provide HTML for new models or bug reports.
 
 ## Tests

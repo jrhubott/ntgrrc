@@ -12,9 +12,10 @@ import (
 )
 
 type SystemCommand struct {
-	SystemInfoCommand   SystemInfoCommand   `cmd:"" name:"info" help:"show the switch's name, model, firmware, MAC address, serial number and IP settings" default:"1"`
-	SystemBackupCommand SystemBackupCommand `cmd:"" name:"backup" help:"save the switch's configuration to a file, which the switch's web UI can restore"`
-	SystemRebootCommand SystemRebootCommand `cmd:"" name:"reboot" help:"restart the switch; everything connected through it is offline until the switch is back"`
+	SystemInfoCommand          SystemInfoCommand          `cmd:"" name:"info" help:"show the switch's name, model, firmware, MAC address, serial number and IP settings" default:"1"`
+	SystemBackupCommand        SystemBackupCommand        `cmd:"" name:"backup" help:"save the switch's configuration to a file, which the switch's web UI can restore"`
+	SystemFirmwareCheckCommand SystemFirmwareCheckCommand `cmd:"" name:"firmware-check" help:"compare the switch's firmware with the newest firmware ntgrrc knows of for its model; ntgrrc never downloads or installs firmware"`
+	SystemRebootCommand        SystemRebootCommand        `cmd:"" name:"reboot" help:"restart the switch; everything connected through it is offline until the switch is back"`
 }
 
 type SystemInfo struct {

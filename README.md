@@ -64,6 +64,7 @@ What ntgrrc can do on each switch family:
 | ```system info```                | ✅                      | -          | ✅      | ✅       | ✅      |
 | ```system backup```              | ✅                      | -          | -      | ✅       | ✅      |
 | ```system reboot```              | ✅                      | -          | -      | ✅ ⁶     | ✅ ⁶    |
+| ```system firmware-check```      | ✅                      | -          | ✅      | ✅       | ✅      |
 | ```debug-report```               | ✅                      | ✅          | ✅      | ✅       | ✅      |
 
 ✅ = supported, `-` = not supported by ntgrrc yet, ❌ = the switch doesn't have it
@@ -344,7 +345,8 @@ new one.
 
 ### system information, backup and reboot
 
-These commands support the GS305EP(P), GS308EP(P), GS105PE and GS305E; ```system info``` also supports the GS308E.
+These commands support the GS305EP(P), GS308EP(P), GS105PE and GS305E; ```system info``` and
+```system firmware-check``` also support the GS308E.
 
 ```ntgrrc system info --address gs305ep``` shows the switch's name, model, firmware, MAC address, serial number and
 IP settings:
@@ -363,6 +365,22 @@ undone.
 ```ntgrrc system reboot --address gs305ep --yes``` restarts the switch. Everything connected through the switch is
 offline until it's back, about a minute later, so ```--yes``` is required. The session ends with the reboot:
 log in again afterwards.
+
+```ntgrrc system firmware-check --address gs305ep``` compares the switch's firmware with the newest firmware ntgrrc
+knows of for its model, and links Netgear's release notes:
+
+```markdown
+| Model   | Installed | Newest Known | Status           | Release Notes                                                      | Note                                                                                                          |
+|---------|-----------|--------------|------------------|--------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------|
+| GS305EP | V1.0.1.4  | V2.0.0.10    | update available | https://kb.netgear.com/000070596/GS305EP-Firmware-Version-2-0-0-10 | adds a management VLAN: afterwards the web UI may only be reachable from ports in VLAN 1; list as of 2026-12-17 |
+```
+
+The status is ```up to date```, ```update available```, ```newer than known``` (ntgrrc's list is older than the
+switch's firmware) or ```unknown``` (a model ntgrrc has no list for). Netgear has no API for firmware releases, so
+the list is built into ntgrrc and is only as recent as your ntgrrc release; the Note says when it was last checked.
+ntgrrc never downloads or installs firmware: read the release notes, back up the configuration
+(```system backup```), and update through the switch's web UI. Netgear's firmware files differ between models, even
+between a model and its "P" variant.
 
 ### port statistics
 
