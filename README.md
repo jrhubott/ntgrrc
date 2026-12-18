@@ -32,7 +32,7 @@ A green tick means it was successfully tested.
 | V1.6.0.4   | -          | -        | -        | -          | -      | ✅       | -      |
 | V1.0.0.16  | -          | -        | -        | -          | -      | -       | ✅      |
 
-The GS308E is a "Plus" switch without PoE; ntgrrc supports its port and VLAN commands.
+The GS308E is a "Plus" switch without PoE; ntgrrc supports its port, VLAN, IGMP and system commands.
 The GS105PE is a "Plus" switch that is itself powered by PoE and has no PoE ports. It has the same older web UI as
 the GS308E, so ntgrrc supports the same port and VLAN commands on it, and more (see below).
 The GS305E is a "Plus" switch without PoE with the same web UI as the GS105PE, plus port names; ntgrrc supports
@@ -58,12 +58,12 @@ What ntgrrc can do on each switch family:
 | ```vlan settings```              | ✅ ³                    | -          | ✅ ³    | ✅ ³     | ✅ ³    |
 | ```vlan set```, ```vlan delete```, ```vlan pvid``` | ✅ ⁴  | -          | ✅ ⁴    | ✅ ⁴ ⁶   | ✅ ⁴ ⁶  |
 | ```vlan mode```                  | ✅                      | -          | ✅ ⁷    | ✅ ⁷     | ✅ ⁷    |
-| ```port statistics```            | ✅                      | -          | -      | ✅       | ✅      |
-| ```port locate```                | ✅                      | -          | -      | ✅       | ✅      |
-| ```igmp settings```, ```igmp set``` | ✅                   | -          | -      | ✅ ⁶     | ✅ ⁶    |
+| ```port statistics```            | ✅                      | -          | ✅ ⁸    | ✅       | ✅      |
+| ```port locate```                | ✅                      | -          | ✅ ⁸    | ✅       | ✅      |
+| ```igmp settings```, ```igmp set``` | ✅                   | -          | ✅ ⁶ ⁹  | ✅ ⁶     | ✅ ⁶    |
 | ```system info```                | ✅                      | -          | ✅      | ✅       | ✅      |
-| ```system backup```              | ✅                      | -          | -      | ✅       | ✅      |
-| ```system reboot```              | ✅                      | -          | -      | ✅ ⁶     | ✅ ⁶    |
+| ```system backup```              | ✅                      | -          | ✅      | ✅       | ✅      |
+| ```system reboot```              | ✅                      | -          | ✅ ⁶    | ✅ ⁶     | ✅ ⁶    |
 | ```system firmware-check```      | ✅                      | -          | ✅      | ✅       | ✅      |
 | ```debug-report```               | ✅                      | ✅          | ✅      | ✅       | ✅      |
 
@@ -79,6 +79,8 @@ What ntgrrc can do on each switch family:
    yet changed on a real GS105PE or GS305E (their settings were read from real ones).
 7. Uses each mode's page in the switch's web UI, as the UI does; tested against a simulated switch, not yet changed on
    a real one (the mode was read from real ones).
+8. The GS308E's counters are 32 bits and wrap at 4 GiB; ```port locate``` measures again when a counter wraps.
+9. The GS308E has no static router port, so ```--router-port``` is refused.
 
 The switches' web pages offer more than ntgrrc covers. On the GS30xEP, GS308E, GS105PE and GS305E, ntgrrc does
 not (yet)
@@ -345,8 +347,7 @@ new one.
 
 ### system information, backup and reboot
 
-These commands support the GS305EP(P), GS308EP(P), GS105PE and GS305E; ```system info``` and
-```system firmware-check``` also support the GS308E.
+These commands support the GS305EP(P), GS308EP(P), GS308E, GS105PE and GS305E.
 
 ```ntgrrc system info --address gs305ep``` shows the switch's name, model, firmware, MAC address, serial number and
 IP settings:
@@ -385,7 +386,7 @@ between a model and its "P" variant.
 ### port statistics
 
 ```ntgrrc port statistics --address gs308ep``` shows each port's byte counters and CRC errors (GS305EP(P),
-GS308EP(P), GS105PE, GS305E). CRC errors usually point to a bad cable or connector.
+GS308EP(P), GS308E, GS105PE, GS305E). CRC errors usually point to a bad cable or connector.
 
 ```markdown
 | Port ID | Bytes Received | Bytes Sent    | CRC Error Packets |
@@ -402,7 +403,7 @@ Without a MAC address table, ```port locate``` finds the port a device is on fro
 target it reads the counters, sends the target a burst of UDP datagrams (by default 1000 datagrams of 1400 bytes,
 1.4 MB on the wire, to port 9), reads the counters again, and picks the port whose "Bytes Sent" grew most. The port
 whose "Bytes Received" grew most is where the burst came in: the uplink towards the computer running ntgrrc.
-It works on the switches that have ```port statistics``` (GS305EP(P), GS308EP(P), GS105PE, GS305E). It only reads the
+It works on the switches that have ```port statistics``` (GS305EP(P), GS308EP(P), GS308E, GS105PE, GS305E). It only reads the
 switch; the session from ```login``` is used for all reads, and ```logout``` works as usual afterwards.
 
 ```ntgrrc port locate --address gs308ep 192.168.0.50``` (more targets can follow) shows, for a device on port 3 of a
@@ -444,8 +445,8 @@ Limits:
 ### IGMP snooping
 
 IGMP snooping sends multicast traffic (e.g. video streams) only to the ports that asked for it, instead of to every
-port. These commands support the GS305EP(P), GS308EP(P), GS105PE and GS305E. On the GS105PE and GS305E the static
-router port can only be set while snooping is on, as in their web UI.
+port. These commands support the GS305EP(P), GS308EP(P), GS308E, GS105PE and GS305E. On the GS105PE and GS305E the
+static router port can only be set while snooping is on, as in their web UI; the GS308E has no static router port.
 
 ```ntgrrc igmp settings --address gs308ep```
 

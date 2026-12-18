@@ -164,7 +164,7 @@ func requestGs308ePage(args *GlobalOptions, host string, page string) (string, e
 	return body, nil
 }
 
-// classicPlusPage names a GS308E page for the model: the GS105PE and GS305E serve the same pages as .cgi, two of
+// classicPlusPage names a GS308E page for the model: the GS105PE and GS305E serve the same pages as .cgi, three of
 // them renamed
 func classicPlusPage(model NetgearModel, gs308ePage string) string {
 	if !isClassicCgiUI(model) {
@@ -175,6 +175,8 @@ func classicPlusPage(model NetgearModel, gs308ePage string) string {
 		return "portBasedBasic.cgi"
 	case "portBsdAdv.htm":
 		return "portBasedAdvanced.cgi"
+	case "portStats.htm":
+		return "portStatistics.cgi"
 	}
 	return strings.TrimSuffix(gs308ePage, ".htm") + ".cgi"
 }

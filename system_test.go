@@ -155,7 +155,6 @@ func TestSystemCommandsRejectOtherModels(t *testing.T) {
 	err := (&SystemInfoCommand{Address: "192.0.2.1"}).Run(args)
 	then.AssertThat(t, err, is.Not(is.Nil()))
 
-	args = &GlobalOptions{model: GS308E, token: "x"}
 	err = (&SystemBackupCommand{Address: "192.0.2.1", File: filepath.Join(t.TempDir(), "x.cfg")}).Run(args)
-	then.AssertThat(t, err.Error(), is.StringContaining("not supported on the GS308E"))
+	then.AssertThat(t, err.Error(), is.StringContaining("not yet supported"))
 }

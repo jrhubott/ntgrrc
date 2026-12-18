@@ -29,7 +29,12 @@ type igmpPageState struct {
 	Settings    IgmpSettings
 	Hash        string
 	RouterPorts map[string]string // router port name -> form value
-	Classic     bool              // the GS105PE's and GS305E's older web UI, with a plain form on igmp.cgi
+	Classic     bool              // the GS308E's, GS105PE's and GS305E's older web UI, with a plain form posted to igmp.cgi
+}
+
+// hasRouterPort is false for the GS308E, whose IGMP page has no static router port
+func (state igmpPageState) hasRouterPort() bool {
+	return len(state.RouterPorts) > 0
 }
 
 type IgmpSettingsCommand struct {
@@ -37,7 +42,7 @@ type IgmpSettingsCommand struct {
 }
 
 func (cmd *IgmpSettingsCommand) Run(args *GlobalOptions) error {
-	err := ensureModelServesCgiPages(args, cmd.Address)
+	err := ensureModelIs30x(args, cmd.Address)
 	if err != nil {
 		return err
 	}
@@ -61,7 +66,7 @@ type IgmpSetCommand struct {
 }
 
 func (cmd *IgmpSetCommand) Run(args *GlobalOptions) error {
-	err := ensureModelServesCgiPages(args, cmd.Address)
+	err := ensureModelIs30x(args, cmd.Address)
 	if err != nil {
 		return err
 	}
@@ -136,6 +141,9 @@ func (cmd *IgmpSetCommand) plan(state igmpPageState) (IgmpSettings, []string, er
 		}
 	}
 	if cmd.RouterPort != "" {
+		if !state.hasRouterPort() {
+			return target, nil, errors.New("the switch has no static router port setting; leave out --router-port")
+		}
 		port := strings.ToLower(strings.TrimSpace(cmd.RouterPort))
 		if _, known := state.RouterPorts[port]; !known {
 			return target, nil, fmt.Errorf("unknown router port '%s'. Accepted values are: %s", cmd.RouterPort, routerPortNames(state.RouterPorts))
@@ -155,7 +163,7 @@ func (cmd *IgmpSetCommand) plan(state igmpPageState) (IgmpSettings, []string, er
 		target.VlanID = strconv.Itoa(cmd.Vlan)
 	}
 	// the older web UI has no router port while snooping is off: it shows and sends none
-	if state.Classic && !target.Snooping {
+	if state.Classic && !target.Snooping && state.hasRouterPort() {
 		if target.RouterPort != "none" && cmd.RouterPort != "" {
 			return target, nil, errors.New("the router port can only be set while IGMP snooping is on")
 		}
@@ -203,8 +211,9 @@ func igmpForm(state igmpPageState, target IgmpSettings) string {
 	return encodeForm(fields)
 }
 
-// classicIgmpForm builds what the GS105PE's and GS305E's form sends: fields in page order, without the disabled ones (the VLAN
-// and router port while snooping is off, the VLAN when the switch doesn't offer one)
+// classicIgmpForm builds what the older web UI's form sends: fields in page order, without the disabled ones (the VLAN
+// and router port while snooping is off, the VLAN when the switch doesn't offer one) and without the router port on
+// the GS308E, which has none
 func classicIgmpForm(state igmpPageState, target IgmpSettings) []formField {
 	fields := []formField{{"status", boolFormValue(target.Snooping)}}
 	if target.Snooping && target.VlanID != "" {
@@ -214,7 +223,7 @@ func classicIgmpForm(state igmpPageState, target IgmpSettings) []formField {
 		formField{"IP_HEADER", boolFormValue(target.ValidateIgmpv3Header)},
 		formField{"BLOCK_UN_MUL_ADDR", boolFormValue(target.BlockUnknownMulticast)},
 	)
-	if target.Snooping {
+	if target.Snooping && state.hasRouterPort() {
 		fields = append(fields, formField{"ROUTER_PORT", state.RouterPorts[target.RouterPort]})
 	}
 	return append(fields, formField{"hash", state.Hash})
@@ -228,8 +237,8 @@ func boolFormValue(value bool) string {
 }
 
 func requestIgmpPageState(args *GlobalOptions, host string) (igmpPageState, error) {
-	if isClassicCgiUI(args.model) {
-		page, err := requestLoggedInPage(args, host, "igmp.cgi")
+	if isClassicPlusUI(args.model) {
+		page, err := requestGs308ePage(args, host, "igmp.htm")
 		if err != nil {
 			return igmpPageState{}, err
 		}
@@ -242,7 +251,8 @@ func requestIgmpPageState(args *GlobalOptions, host string) (igmpPageState, erro
 	return findIgmpPageStateInHtml(strings.NewReader(page))
 }
 
-// findClassicIgmpPageStateInHtml reads the GS105PE's and GS305E's igmp.cgi: radio buttons, a VLAN field and a router port list
+// findClassicIgmpPageStateInHtml reads the older web UI's IGMP page (GS308E igmp.htm, GS105PE and GS305E igmp.cgi): radio
+// buttons, a VLAN field and, except on the GS308E, a router port list
 func findClassicIgmpPageStateInHtml(reader io.Reader) (igmpPageState, error) {
 	state := igmpPageState{RouterPorts: map[string]string{}, Classic: true}
 	doc, err := goquery.NewDocumentFromReader(reader)
@@ -276,6 +286,9 @@ func findClassicIgmpPageStateInHtml(reader io.Reader) (igmpPageState, error) {
 	}
 
 	options := doc.Find("select[name='ROUTER_PORT'] option")
+	if options.Length() == 0 {
+		return state, nil
+	}
 	options.Each(func(_ int, option *goquery.Selection) {
 		state.RouterPorts[routerPortName(option.Text())] = option.AttrOr("value", "")
 	})

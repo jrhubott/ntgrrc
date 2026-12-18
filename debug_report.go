@@ -59,11 +59,9 @@ func debugReportPages(model NetgearModel, host string) []string {
 			"switch_info.htm", "status.htm", "rateLimit.htm",
 			"portBsdBsc.htm", "portBsdAdv.htm", "8021qBasic.htm",
 			"8021qCf.htm", "8021qMembe.htm", "portPVID.htm",
+			"portStats.htm", "igmp.htm",
 		} {
 			pages = append(pages, "/"+classicPlusPage(model, page))
-		}
-		if isClassicCgiUI(model) {
-			pages = append(pages, "/portStatistics.cgi", "/igmp.cgi")
 		}
 		return hostUrls(host, pages)
 	}

@@ -71,16 +71,3 @@ func checkPoeCommandsSupported(model NetgearModel) error {
 	}
 	return nil
 }
-
-// ensureModelServesCgiPages rejects models other than the GS305EP(P), GS308EP(P), GS105PE and GS305E, whose .cgi
-// pages a command was built from
-func ensureModelServesCgiPages(args *GlobalOptions, host string) error {
-	model, _, err := readTokenAndModel2GlobalOptions(args, host)
-	if err != nil {
-		return err
-	}
-	if !isGs30xEP(model) && !isClassicCgiUI(model) {
-		return fmt.Errorf("this command is not supported on the %s yet; it supports the GS305EP(P), GS308EP(P), GS105PE and GS305E", model)
-	}
-	return nil
-}

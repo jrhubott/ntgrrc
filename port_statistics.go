@@ -22,7 +22,7 @@ type PortStatistics struct {
 }
 
 func (cmd *PortStatisticsCommand) Run(args *GlobalOptions) error {
-	err := ensureModelServesCgiPages(args, cmd.Address)
+	err := ensureModelIs30x(args, cmd.Address)
 	if err != nil {
 		return err
 	}
@@ -35,14 +35,21 @@ func (cmd *PortStatisticsCommand) Run(args *GlobalOptions) error {
 	return nil
 }
 
-// requestPortStatistics reads the port counters; the model must have been checked with ensureModelIsGs30xEPOrGs105pe
+// requestPortStatistics reads the port counters; the model must have been checked with ensureModelIs30x
 func requestPortStatistics(args *GlobalOptions, host string) ([]PortStatistics, error) {
+	if isClassicPlusUI(args.model) {
+		page, err := requestGs308ePage(args, host, "portStats.htm")
+		if err != nil {
+			return nil, err
+		}
+		if args.model == GS308E {
+			return findGs308ePortStatisticsInHtml(strings.NewReader(page))
+		}
+		return findClassicPortStatisticsInHtml(strings.NewReader(page))
+	}
 	page, err := requestLoggedInPage(args, host, "portStatistics.cgi")
 	if err != nil {
 		return nil, err
-	}
-	if isClassicCgiUI(args.model) {
-		return findClassicPortStatisticsInHtml(strings.NewReader(page))
 	}
 	return findPortStatisticsInHtml(strings.NewReader(page))
 }
@@ -120,6 +127,39 @@ func findClassicPortStatisticsInHtml(reader io.Reader) ([]PortStatistics, error)
 		for c := range counters {
 			if counters[c], err = joinCounter(values[c*2], values[c*2+1]); err != nil {
 				parseErr = err
+				return false
+			}
+		}
+		statistics = append(statistics, PortStatistics{Index: port, BytesReceived: counters[0], BytesSent: counters[1], CrcErrors: counters[2]})
+		return true
+	})
+	return statistics, parseErr
+}
+
+// findGs308ePortStatisticsInHtml reads the GS308E's portStats.htm: a row per port, followed by hidden inputs that
+// hold each counter as one hexadecimal 32-bit number
+func findGs308ePortStatisticsInHtml(reader io.Reader) ([]PortStatistics, error) {
+	doc, err := goquery.NewDocumentFromReader(reader)
+	if err != nil {
+		return nil, err
+	}
+	rows := doc.Find("tr.portID")
+	if rows.Length() == 0 {
+		return nil, errors.New("port statistics not found in portStats.htm. Table rows with class portID are expected")
+	}
+	statistics := make([]PortStatistics, 0, rows.Length())
+	var parseErr error
+	rows.EachWithBreak(func(_ int, row *goquery.Selection) bool {
+		port, err := strconv.Atoi(strings.TrimSpace(row.Find("td").First().Text()))
+		if err != nil {
+			parseErr = fmt.Errorf("unexpected port number in portStats.htm: %w", err)
+			return false
+		}
+		var counters [portStatisticsCounters]uint64
+		for c, name := range [portStatisticsCounters]string{"rxPkt", "txpkt", "crcPkt"} {
+			value := row.Find(fmt.Sprintf("input[name='%s']", name)).AttrOr("value", "")
+			if counters[c], err = strconv.ParseUint(value, 16, 32); err != nil {
+				parseErr = fmt.Errorf("unexpected %s value for port %d in portStats.htm: %w", name, port, err)
 				return false
 			}
 		}

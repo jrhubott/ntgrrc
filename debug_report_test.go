@@ -16,7 +16,7 @@ func TestDebugReportLoginPagesSkipLoginCgiOnGs308e(t *testing.T) {
 func TestDebugReportPages(t *testing.T) {
 	gs308e := debugReportPages(GS308E, "sw")
 	then.AssertThat(t, gs308e[0], is.EqualTo("http://sw/switch_info.htm"))
-	then.AssertThat(t, gs308e, has.Length[string](9))
+	then.AssertThat(t, gs308e, has.Length[string](11))
 
 	then.AssertThat(t, debugReportPages(GS308EP, "sw"), has.Length[string](8))
 	then.AssertThat(t, debugReportPages(GS316EP, "sw"), has.Length[string](7))

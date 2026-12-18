@@ -70,7 +70,7 @@ func (cmd *PortLocateCommand) Run(args *GlobalOptions) error {
 	if err := cmd.validate(); err != nil {
 		return err
 	}
-	err := ensureModelServesCgiPages(args, cmd.Address)
+	err := ensureModelIs30x(args, cmd.Address)
 	if err != nil {
 		return err
 	}

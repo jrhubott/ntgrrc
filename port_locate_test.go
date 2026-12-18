@@ -307,11 +307,11 @@ func TestPortLocateDryRunSendsNothing(t *testing.T) {
 }
 
 func TestPortLocateRejectsModelsWithoutStatistics(t *testing.T) {
-	args := &GlobalOptions{model: GS308E, token: "x"}
+	args := &GlobalOptions{model: GS316EP, token: "x"}
 
 	err := (&PortLocateCommand{Address: "192.0.2.1", Targets: []string{"127.0.0.1"}, Count: 1, Size: 1400, Repeat: 1, MinRatio: 0.8, MaxBytes: 5_000_000, Rate: 5, UdpPort: 9}).Run(args)
 
-	then.AssertThat(t, err.Error(), is.StringContaining("not supported on the GS308E"))
+	then.AssertThat(t, err.Error(), is.StringContaining("not yet supported"))
 }
 
 // captureStdout runs run and returns what it printed to stdout

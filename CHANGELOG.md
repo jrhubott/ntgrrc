@@ -4,6 +4,7 @@
 ## v0.17.0
 
 * Add "system firmware-check": compares the switch's firmware with the newest firmware Netgear has published for its model (GS305EP(P), GS308EP(P), GS308E, GS105PE, GS305E) and links the release notes. Netgear has no API for this, so the list is built into ntgrrc (checked 2026-12-17); it warns that the GS30xEP's 2.0.0.10/2.0.0.11 releases add a management VLAN that can limit web UI access to VLAN 1 ports. ntgrrc never downloads or installs firmware
+* "port statistics", "port locate", "igmp settings", "igmp set", "system backup" and "system reboot" work on the GS308E (tested with firmware V1.00.10EN). Its counters are 32 bits, its IGMP page has no static router port (so "--router-port" is refused there) and its configuration file starts with "FMv6". Reading was tested on a real GS308E; "igmp set" and "system reboot" only against a simulated switch
 
 ----
 
