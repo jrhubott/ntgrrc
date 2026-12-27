@@ -129,8 +129,32 @@ func requestGs308eMemberships(args *GlobalOptions, host string, vlans []int) (ma
 	return members, nil
 }
 
-// showGs308eMembership makes 8021qMembe show a VLAN, as picking it in the page's VLAN drop-down does
+// showGs308eMembership makes 8021qMembe show a VLAN, as picking it in the page's VLAN drop-down does.
+//
+// The same form also saves the membership of the VLAN already shown, and the GS305E's doesn't say which VLAN that is. So
+// after a dropped connection the form can't just be sent again: if the switch did show the VLAN, it would now save the
+// previous VLAN's membership to it. Reading the page first makes the switch show its first VLAN again.
 func showGs308eMembership(args *GlobalOptions, host string, shown gs308eMembership, vlanID int) (gs308eMembership, error) {
+	result := shown
+	err := sendChange(args, func() (err error) {
+		result, err = postGs308eShownVlan(args, host, shown, vlanID)
+		return err
+	}, func() (bool, error) {
+		page, err := requestGs308ePage(args, host, "8021qMembe.htm")
+		if err != nil {
+			return false, err
+		}
+		shown, err = findGs308eMembershipInHtml(page)
+		if err != nil {
+			return false, fmt.Errorf("8021qMembe.htm: %w", err)
+		}
+		result = shown
+		return shown.VlanID != vlanID, nil
+	})
+	return result, err
+}
+
+func postGs308eShownVlan(args *GlobalOptions, host string, shown gs308eMembership, vlanID int) (gs308eMembership, error) {
 	page, err := postPage(args, host, fmt.Sprintf("http://%s/8021qMembe.cgi", host), encodeForm(shown.form(vlanID, shown.Members)))
 	if err != nil {
 		return shown, err

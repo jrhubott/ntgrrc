@@ -1,6 +1,15 @@
 
 # ntgrrc (Netgear Remote Control) CHANGELOG
 
+## v0.17.1
+
+* Fix commands failing with "EOF" on the GS305E, which now and then drops a connection without answering. ntgrrc already repeated dropped reads, but not dropped form posts, which the GS305E, GS105PE and GS308E also need to read VLAN memberships, so "vlan settings" and "vlan set" often failed
+* After a dropped post, "vlan set", "vlan delete", "vlan pvid", "igmp set" and, on the GS308E, GS105PE and GS305E, "port set" read the switch again and send only what is still missing. The post is never repeated blindly: on these switches the form that shows a VLAN also saves the shown VLAN's membership, so a repeat could save one VLAN's ports to another
+
+Reading was tested on a real GS305E (firmware V1.0.0.16) through several dropped connections. Recovering from a drop during a change was tested only against a simulated switch, and only for the VLAN commands.
+
+----
+
 ## v0.17.0
 
 * Add "system firmware-check": compares the switch's firmware with the newest firmware Netgear has published for its model (GS305EP(P), GS308EP(P), GS308E, GS105PE, GS305E) and links the release notes. Netgear has no API for this, so the list is built into ntgrrc (checked 2026-12-17); it warns that the GS30xEP's 2.0.0.10/2.0.0.11 releases add a management VLAN that can limit web UI access to VLAN 1 ports. ntgrrc never downloads or installs firmware

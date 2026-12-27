@@ -164,7 +164,39 @@ func (portSet *PortSetCommand) runPortSetGs308e(args *GlobalOptions) error {
 		return nil
 	}
 
-	// one port per request, like the switch's UI with a single row checked
+	plansLeft := plans
+	err = sendChange(args, func() error {
+		return postGs308ePortPlans(args, portSet.Address, pages, plansLeft)
+	}, func() (bool, error) {
+		pages, err = requestGs308ePortSettings(args, portSet.Address)
+		if err != nil {
+			return false, err
+		}
+		plansLeft, err = planPortSet(args.model, request, pages.Settings)
+		return len(plansLeft) > 0, err
+	})
+	if err != nil {
+		return err
+	}
+
+	after, err := requestGs308ePortSettings(args, portSet.Address)
+	if err != nil {
+		return err
+	}
+	for _, plan := range plans {
+		got := displayPortSetting(args.model, after.Settings[plan.Port-1])
+		want := plan.Target
+		if got.Speed != want.Speed || got.FlowControl != want.FlowControl || got.Name != want.Name ||
+			got.IngressRateLimit != want.IngressRateLimit || got.EgressRateLimit != want.EgressRateLimit {
+			return fmt.Errorf("the switch accepted the change, but port %d doesn't show it; check the switch", plan.Port)
+		}
+	}
+	portSetResult(args.model, request, plans, after.Settings).print(args.OutputFormat)
+	return nil
+}
+
+// postGs308ePortPlans sends one port per request, like the switch's UI with a single row checked
+func postGs308ePortPlans(args *GlobalOptions, host string, pages gs308ePortPages, plans []portPlan) error {
 	for _, plan := range plans {
 		target := plan.Target
 		current := plan.Current
@@ -182,13 +214,13 @@ func (portSet *PortSetCommand) runPortSetGs308e(args *GlobalOptions) error {
 				portField,
 				formField{"hash", pages.StatusHash},
 			)
-			err = postGs308eForm(args, portSet.Address, "status.cgi", fields)
+			err := postGs308eForm(args, host, "status.cgi", fields)
 			if err != nil {
 				return err
 			}
 		}
 		if target.IngressRateLimit != current.IngressRateLimit || target.EgressRateLimit != current.EgressRateLimit {
-			err = postGs308eForm(args, portSet.Address, "rateLimit.cgi", []formField{
+			err := postGs308eForm(args, host, "rateLimit.cgi", []formField{
 				{"IngressRate", bidiMapLookup(target.IngressRateLimit, portRateLimitMap)},
 				{"EgressRate", bidiMapLookup(target.EgressRateLimit, portRateLimitMap)},
 				portField,
@@ -199,19 +231,5 @@ func (portSet *PortSetCommand) runPortSetGs308e(args *GlobalOptions) error {
 			}
 		}
 	}
-
-	after, err := requestGs308ePortSettings(args, portSet.Address)
-	if err != nil {
-		return err
-	}
-	for _, plan := range plans {
-		got := displayPortSetting(args.model, after.Settings[plan.Port-1])
-		want := plan.Target
-		if got.Speed != want.Speed || got.FlowControl != want.FlowControl || got.Name != want.Name ||
-			got.IngressRateLimit != want.IngressRateLimit || got.EgressRateLimit != want.EgressRateLimit {
-			return fmt.Errorf("the switch accepted the change, but port %d doesn't show it; check the switch", plan.Port)
-		}
-	}
-	portSetResult(args.model, request, plans, after.Settings).print(args.OutputFormat)
 	return nil
 }

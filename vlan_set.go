@@ -101,11 +101,19 @@ func (cmd *VlanSetCommand) Run(args *GlobalOptions) error {
 		return result.print(args.OutputFormat)
 	}
 
-	if isClassicPlusUI(args.model) {
-		err = gs308eSetVlan(args, cmd.Address, state, cmd.VlanID, change)
-	} else {
-		err = setVlan(args, cmd.Address, state, cmd.VlanID, change)
-	}
+	err = sendChange(args, func() error {
+		if isClassicPlusUI(args.model) {
+			return gs308eSetVlan(args, cmd.Address, state, cmd.VlanID, change)
+		}
+		return setVlan(args, cmd.Address, state, cmd.VlanID, change)
+	}, func() (bool, error) {
+		state, err = requestVlanPageState(args, cmd.Address)
+		if err != nil {
+			return false, err
+		}
+		change, err = planVlanSet(state.Config, cmd.VlanID, cmd.Name, cmd.Tagged, cmd.Untagged, cmd.Exclude)
+		return change.Changed, err
+	})
 	if err != nil {
 		return err
 	}
@@ -172,15 +180,23 @@ func (cmd *VlanDeleteCommand) Run(args *GlobalOptions) error {
 		return result.print(args.OutputFormat)
 	}
 
-	if isClassicPlusUI(args.model) {
-		err = gs308eDeleteVlan(args, cmd.Address, state, cmd.VlanID)
-	} else {
-		err = postVlanForm(args, cmd.Address, "8021qAdvanced.cgi", []formField{
+	err = sendChange(args, func() error {
+		if isClassicPlusUI(args.model) {
+			return gs308eDeleteVlan(args, cmd.Address, state, cmd.VlanID)
+		}
+		return postVlanForm(args, cmd.Address, "8021qAdvanced.cgi", []formField{
 			{"hash", state.Hash},
 			{"ACTION", "Delete"},
 			{"VLAN_ID", strconv.Itoa(cmd.VlanID)},
 		})
-	}
+	}, func() (bool, error) {
+		state, err = requestVlanPageState(args, cmd.Address)
+		if err != nil {
+			return false, err
+		}
+		_, changed, err := planVlanDelete(state.Config, cmd.VlanID)
+		return changed, err
+	})
 	if err != nil {
 		return err
 	}
@@ -210,11 +226,20 @@ func (cmd *VlanPvidCommand) Run(args *GlobalOptions) error {
 		return result.print(args.OutputFormat)
 	}
 
-	if isClassicPlusUI(args.model) {
-		err = gs308eSetPvid(args, cmd.Address, state, ports, cmd.Pvid)
-	} else {
-		err = setPvid(args, cmd.Address, state, ports, cmd.Pvid)
-	}
+	portsLeft := ports
+	err = sendChange(args, func() error {
+		if isClassicPlusUI(args.model) {
+			return gs308eSetPvid(args, cmd.Address, state, portsLeft, cmd.Pvid)
+		}
+		return setPvid(args, cmd.Address, state, portsLeft, cmd.Pvid)
+	}, func() (bool, error) {
+		state, err = requestVlanPageState(args, cmd.Address)
+		if err != nil {
+			return false, err
+		}
+		_, portsLeft, err = planPvid(state.Config, cmd.Ports, cmd.Pvid)
+		return len(portsLeft) > 0, err
+	})
 	if err != nil {
 		return err
 	}

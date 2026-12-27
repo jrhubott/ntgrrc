@@ -99,8 +99,12 @@ func sessionCookieHeader(model NetgearModel, token string) string {
 	panic("model not supported")
 }
 
-// httpGetRetries is how often a GET is retried after the switch dropped the connection; the GS308E does that now and then
+// httpGetRetries is how often a GET is retried after the switch dropped the connection; the GS308E and GS305E do that now
+// and then
 const httpGetRetries = 2
+
+// httpPostRetries is how often a POST is sent again after a drop, by callers that first check what the switch did with it
+const httpPostRetries = 4
 
 var httpRetryDelay = time.Second
 
@@ -125,6 +129,24 @@ func sendHttpRequest(args *GlobalOptions, req *http.Request) (*http.Response, er
 		resp, err = client.Do(req)
 	}
 	return resp, err
+}
+
+// sendChange sends a change to the switch. When the switch drops the connection, it may or may not have applied the
+// change: replan reads the switch again and returns whether anything is left to change, and only that is sent again.
+func sendChange(args *GlobalOptions, send func() error, replan func() (bool, error)) error {
+	err := send()
+	for attempt := 1; attempt <= httpPostRetries && isDroppedConnection(err); attempt++ {
+		if args.Verbose {
+			fmt.Fprintf(os.Stderr, "the switch dropped the connection (%v); reading it again\n", err)
+		}
+		time.Sleep(httpRetryDelay)
+		changesLeft, replanErr := replan()
+		if replanErr != nil || !changesLeft {
+			return replanErr
+		}
+		err = send()
+	}
+	return err
 }
 
 func isDroppedConnection(err error) bool {

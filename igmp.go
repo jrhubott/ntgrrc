@@ -85,11 +85,15 @@ func (cmd *IgmpSetCommand) Run(args *GlobalOptions) error {
 		return nil
 	}
 
-	if state.Classic {
-		err = postGs308eForm(args, cmd.Address, "igmp.cgi", classicIgmpForm(state, target))
-	} else {
-		err = postIgmpForm(args, cmd.Address, igmpForm(state, target))
-	}
+	err = sendChange(args, func() error {
+		if state.Classic {
+			return postGs308eForm(args, cmd.Address, "igmp.cgi", classicIgmpForm(state, target))
+		}
+		return postIgmpForm(args, cmd.Address, igmpForm(state, target))
+	}, func() (bool, error) {
+		state, err = requestIgmpPageState(args, cmd.Address)
+		return state.Settings != target, err
+	})
 	if err != nil {
 		return err
 	}

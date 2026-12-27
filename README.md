@@ -75,8 +75,9 @@ What ntgrrc can do on each switch family:
    (port based, Basic 802.1Q) it shows only the mode.
 4. Only in Advanced 802.1Q mode.
 5. Removes ntgrrc's token; the switch ends the session when it times out.
-6. Built from the GS105PE's and GS305E's pages, which match the GS308E's, and tested against a simulated switch; not
-   yet changed on a real GS105PE or GS305E (their settings were read from real ones).
+6. Built from the GS105PE's and GS305E's pages, which match the GS308E's, and tested against a simulated switch.
+   ```vlan set``` has changed a real GS305E; the rest has not yet changed a real GS105PE or GS305E (their settings
+   were read from real ones).
 7. Uses each mode's page in the switch's web UI, as the UI does; tested against a simulated switch, not yet changed on
    a real one (the mode was read from real ones).
 8. The GS308E's counters are 32 bits and wrap at 4 GiB; ```port locate``` measures again when a counter wraps.
@@ -334,7 +335,8 @@ On switches in Advanced 802.1Q VLAN mode (GS305EP(P), GS308EP(P), GS308E, GS105P
   untagged in VLAN 1 with PVID 1.
 
 Each prints what it changed (or that nothing needed changing) and the resulting configuration, and re-reads
-the switch to confirm the change. ```--dry-run``` shows what would change without changing the switch.
+the switch to confirm the change. If the switch drops the connection during a change, ntgrrc reads it again and
+sends only what is still missing. ```--dry-run``` shows what would change without changing the switch.
 To protect against cutting a port off, a change is refused when it would remove a port from the VLAN that is its
 PVID, delete such a VLAN, set a PVID the port isn't a member of, or leave a VLAN without member ports.
 Change the PVID first in those cases. Be careful with the port that connects you to the switch:
